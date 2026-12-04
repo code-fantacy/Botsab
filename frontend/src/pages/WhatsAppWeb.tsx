@@ -1117,7 +1117,8 @@ function MessageInfoDialog({
               <p dir="auto" className="mt-1 text-[13px] text-muted-foreground">{chatName} · sent {fmtStamp(m.ts)}</p>
             </div>
             {editBlock ? (
-              // Grey and still focusable, so hovering or focusing it shows why
+              // Grey; the reason shows on mouse hover only (the dialog focuses this button when it opens,
+              // so a focus-triggered tooltip would pop up at once). Screen readers get it via aria-describedby.
               <span className="group relative inline-flex">
                 <button
                   type="button"
@@ -1131,7 +1132,7 @@ function MessageInfoDialog({
                 <span
                   id="wa-edit-why"
                   role="tooltip"
-                  className="pointer-events-none absolute right-0 top-[calc(100%+6px)] z-10 hidden w-60 rounded-md bg-slate-900 px-2.5 py-2 text-left text-xs leading-snug text-white group-focus-within:block group-hover:block"
+                  className="pointer-events-none absolute right-0 top-[calc(100%+6px)] z-10 hidden w-60 rounded-md bg-slate-900 px-2.5 py-2 text-left text-xs leading-snug text-white group-hover:block"
                 >
                   {editBlock}
                 </span>
