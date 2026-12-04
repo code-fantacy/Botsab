@@ -20,6 +20,7 @@ import { messageBuffer, toContextMessage } from "../services/messageBuffer.js";
 import { webhookDispatcher } from "../webhooks/dispatcher.js";
 import { instrumentSocket, handleMessageUpdates, handleReceiptUpdates } from "../services/chatLog.js";
 import { attachWaWeb } from "../services/waWeb.js";
+import { attachPhoneWatch } from "../services/phoneWatch.js";
 import { resolveWaVersion } from "./waVersion.js";
 import { config } from "../config.js";
 import { logger } from "../utils/logger.js";
@@ -144,6 +145,8 @@ class SessionManager {
     instrumentSocket(socket, instanceId, (jid) => this.getGroupMetadata(instanceId, jid));
     // WhatsApp Web: store this phone's chats (never sends read receipts)
     attachWaWeb(socket, instanceId, (jid) => this.getGroupMetadata(instanceId, jid));
+    // Phone offline alerts: pings the phone and alerts when it stays offline
+    attachPhoneWatch(socket, instanceId);
 
     socket.ev.on("creds.update", saveCreds);
 

@@ -17,6 +17,7 @@ import { chatLogMiddleware, startChatLogCleanup } from "./services/chatLog.js";
 import chatLogsRouter from "./routes/chatLogs.js";
 import waWebRouter from "./routes/waWeb.js";
 import { startWaWebCleanup } from "./services/waWeb.js";
+import { startPhoneWatch } from "./services/phoneWatch.js";
 
 import authRouter from "./routes/auth.js";
 import keysRouter from "./routes/keys.js";
@@ -153,6 +154,7 @@ app.listen(config.port, async () => {
   startUploadsCleanup();
   startChatLogCleanup();
   startWaWebCleanup();
+  startPhoneWatch();
   logger.info({ port: config.port }, "Botsab API running");
 });
 

@@ -14,6 +14,8 @@ export const config = {
   chatLogRetentionDays: parseInt(process.env.CHAT_LOG_RETENTION_DAYS ?? "365"),
   // WhatsApp Web messages older than this are deleted daily (0 keeps them forever)
   waWebRetentionDays: parseInt(process.env.WA_WEB_RETENTION_DAYS ?? "365"),
+  // Phone offline alerts: country code added to local numbers typed with a leading 0
+  phoneAlertCountryCode: (process.env.PHONE_ALERT_COUNTRY_CODE ?? "972").replace(/\D/g, "") || "972",
   rateLimitWindowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS ?? "60000"),
   rateLimitMax: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS ?? "100"),
   webhookTimeoutMs: parseInt(process.env.WEBHOOK_TIMEOUT_MS ?? "10000"),

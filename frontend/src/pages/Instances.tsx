@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Trash2, WifiOff, QrCode, RefreshCw, LogOut, Send, Settings2 } from "lucide-react";
+import { Plus, Trash2, WifiOff, QrCode, RefreshCw, LogOut, Send, Settings2, Bell } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import {
   connectInstance, disconnectInstance, logoutInstance,
   sendMessage, setInstanceProxy, testInstanceProxy, type Instance,
 } from "@/lib/api";
+import { PhoneAlertDialog, PhoneWatchLines } from "./PhoneAlerts";
 import { toast } from "@/hooks/use-toast";
 
 const STATUS_BADGE: Record<string, { label: string; variant: "success" | "warning" | "secondary" }> = {
@@ -43,6 +44,9 @@ export function Instances() {
 
   // Proxy dialog state
   const [proxyTarget, setProxyTarget] = useState<Instance | null>(null);
+
+  // Phone offline alert dialog state
+  const [alertTarget, setAlertTarget] = useState<Instance | null>(null);
 
   // Open QR dialog → subscribe SSE for that instance
   function openQrDialog(instanceId: string) {
@@ -187,6 +191,7 @@ export function Instances() {
                 </CardHeader>
                 <CardContent className="space-y-2">
                   <p className="text-xs text-muted-foreground font-mono truncate">{inst.id}</p>
+                  {inst.status === "connected" && inst.phoneWatch && <PhoneWatchLines watch={inst.phoneWatch} part="seen" />}
                   <div className="flex flex-wrap gap-2 pt-1">
                     {inst.status === "disconnected" && (
                       <Button size="sm" onClick={() => handleConnect(inst)}>
@@ -214,6 +219,23 @@ export function Instances() {
                     <Button size="sm" variant="outline" title="Proxy settings" onClick={() => setProxyTarget(inst)}>
                       <Settings2 className="h-3.5 w-3.5" />
                     </Button>
+                    <span className="group relative inline-flex">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label="Phone offline alert settings"
+                        className={inst.phoneWatch?.settings.enabled ? "border-green-300 bg-green-50 text-green-700 hover:bg-green-100" : ""}
+                        onClick={() => setAlertTarget(inst)}
+                      >
+                        <Bell className="h-3.5 w-3.5" />
+                      </Button>
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-xs text-white group-hover:block"
+                      >
+                        Phone offline alert settings
+                      </span>
+                    </span>
                     <Button size="sm" variant="destructive" onClick={() => handleDelete(inst.id)}>
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
@@ -223,6 +245,7 @@ export function Instances() {
                       Proxy: {inst.proxyUrl.replace(/:[^@]+@/, ":***@")}
                     </p>
                   )}
+                  {inst.phoneWatch && <PhoneWatchLines watch={inst.phoneWatch} part="alerts" />}
                 </CardContent>
               </Card>
             );
@@ -260,6 +283,15 @@ export function Instances() {
       {/* Quick send dialog */}
       {sendTarget && (
         <QuickSendDialog instance={sendTarget} onClose={() => setSendTarget(null)} />
+      )}
+
+      {/* Phone offline alert dialog */}
+      {alertTarget && (
+        <PhoneAlertDialog
+          instance={alertTarget}
+          onClose={() => setAlertTarget(null)}
+          onSaved={() => { qc.invalidateQueries({ queryKey: ["instances"] }); setAlertTarget(null); }}
+        />
       )}
 
       {/* Proxy dialog */}
