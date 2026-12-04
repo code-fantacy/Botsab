@@ -166,6 +166,55 @@ export const getChatLog = (id: string) =>
 export const exportChatLogs = (q: Omit<ChatLogQuery, "page" | "pageSize">) =>
   api.get<Blob>("/chat-logs/export.csv", { params: chatLogParams(q), responseType: "blob" });
 
+// WhatsApp Web
+export type WaInstance = { id: string; slug: string; phoneNumber: string | null; status: "disconnected" | "qr_pending" | "connected" };
+export type WaStatus = "pending" | "sent" | "delivered" | "read";
+export type WaChat = {
+  jid: string;
+  isGroup: boolean;
+  name: string | null;
+  phone: string | null;
+  unread: number;
+  lastAt: string | null;
+  last: { fromMe: boolean; type: string; preview: string; status: WaStatus | null; sender: string | null } | null;
+};
+export type WaMedia = { mimetype: string | null; fileName: string | null; size: number | null; seconds?: number; width?: number; height?: number };
+export type WaMessage = {
+  id: string;
+  waId: string;
+  fromMe: boolean;
+  sender: string | null;
+  senderName: string | null;
+  senderPhone: string | null;
+  ts: string;
+  type: string;
+  text: string | null;
+  media: WaMedia | null;
+  thumb: string | null;
+  hasFile: boolean;
+  status: WaStatus | null;
+  edited: boolean;
+  isGroup: boolean;
+};
+export type WaMember = { jid: string; name: string | null; phone: string | null; admin: "admin" | "superadmin" | null; isMe: boolean };
+export type WaGroupInfo = { subject: string | null; description: string | null; count: number; adminCount: number; members: WaMember[] };
+export type WaRecipient = { jid: string; name: string | null; phone: string | null; deliveredAt: string | null; readAt: string | null };
+
+const waChat = (instanceId: string, jid: string) => `/wa-web/${encodeURIComponent(instanceId)}/chats/${encodeURIComponent(jid)}`;
+export const listWaInstances = () => api.get<WaInstance[]>("/wa-web/instances");
+export const listWaChats = (instanceId: string, q?: string) =>
+  api.get<WaChat[]>(`/wa-web/${encodeURIComponent(instanceId)}/chats`, { params: q ? { q } : {} });
+export const listWaMessages = (instanceId: string, jid: string, before?: string) =>
+  api.get<{ messages: WaMessage[]; hasMore: boolean }>(`${waChat(instanceId, jid)}/messages`, { params: before ? { before } : {} });
+export const markWaChatSeen = (instanceId: string, jid: string) => api.post(`${waChat(instanceId, jid)}/seen`);
+export const sendWaText = (instanceId: string, jid: string, text: string) =>
+  api.post<{ message: WaMessage | null }>(`${waChat(instanceId, jid)}/send`, { text });
+export const getWaGroupInfo = (instanceId: string, jid: string) => api.get<WaGroupInfo>(`${waChat(instanceId, jid)}/info`);
+export const getWaReceipts = (instanceId: string, messageId: string) =>
+  api.get<{ membersKnown: boolean; recipients: WaRecipient[] }>(`/wa-web/${encodeURIComponent(instanceId)}/messages/${messageId}/receipts`);
+export const getWaMedia = (instanceId: string, messageId: string) =>
+  api.get<Blob>(`/wa-web/${encodeURIComponent(instanceId)}/messages/${messageId}/media`, { responseType: "blob" });
+
 // Admin
 export type AdminUser = {
   id: string;
