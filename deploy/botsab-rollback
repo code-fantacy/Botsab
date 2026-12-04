@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Returns Botsab to the version that ran before the last botsab-release.
+#
+#   sudo botsab-rollback              (the last release)
+#   sudo botsab-rollback <state file> (a specific one from /opt/botsab/releases)
+#
+# The older image cannot start while the database lists migrations it does not
+# have (knex refuses), so their rows are removed from knex_migrations. Their
+# tables and data are kept: those migrations skip tables that already exist,
+# so redeploying the newer version later picks the data up again.
+set -euo pipefail
+
+DIR=${BOTSAB_DIR:-/opt/botsab}
+cd "$DIR"
+STATE=${1:-$DIR/releases/last.env}
+[ -f "$STATE" ] || { echo "No release state at $STATE: nothing to roll back to"; exit 1; }
+# shellcheck disable=SC1090
+. "$STATE"
+
+COMPOSE=(docker compose -f docker-compose.prod.yml)
+env_get() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- || true; }
+env_set() {
+  if grep -qE "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else echo "$1=$2" >> .env; fi
+}
+psql_q() { "${COMPOSE[@]}" exec -T postgres psql -U botsab_user -d botsab -Atc "$1"; }
+
+echo "==> Rolling back to $PREV_OWNER $PREV_TAG"
+
+for m in $(psql_q "select name from knex_migrations order by id"); do
+  case " $PREV_MIGRATIONS " in
+    *" $m "*) ;;
+    *) echo "    forgetting migration $m (its tables and data stay)"
+       psql_q "delete from knex_migrations where name = '$m'" >/dev/null ;;
+  esac
+done
+
+env_set IMAGE_OWNER "$PREV_OWNER"
+env_set IMAGE_TAG "$PREV_TAG"
+START=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+# No pull: the rollback tag exists only on this server
+"${COMPOSE[@]}" up -d backend nginx
+
+p=$(env_get HTTP_PORT); p=${p:-80}
+case "$p" in *:*) url="http://$p/health" ;; *) url="http://127.0.0.1:$p/health" ;; esac
+for _ in $(seq 1 40); do
+  if "${COMPOSE[@]}" logs --since "$START" backend 2>/dev/null | grep -q "Botsab API running" \
+    && curl -fsS -m 5 "$url" >/dev/null 2>&1; then
+    echo "==> Rolled back. Running $PREV_OWNER $PREV_TAG"
+    exit 0
+  fi
+  sleep 3
+done
+echo "!!  The previous version is not healthy either. Check: docker compose -f docker-compose.prod.yml logs backend"
+exit 1
