@@ -17,6 +17,7 @@ import { Admin } from "@/pages/Admin";
 import { ContactLists } from "@/pages/ContactLists";
 import { GroupLists } from "@/pages/GroupLists";
 import { Campaigns } from "@/pages/Campaigns";
+import { ChatLogs } from "@/pages/ChatLogs";
 import { Toaster } from "@/components/ui/toaster";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000 } } });
@@ -45,6 +46,7 @@ export default function App() {
             <Route path="/group-lists" element={<GroupLists />} />
             <Route path="/campaigns" element={<Campaigns />} />
             <Route path="/admin" element={<Admin />} />
+            <Route path="/chat-logs" element={<ChatLogs />} />
             <Route path="/docs" element={<ApiDocs />} />
           </Route>
 

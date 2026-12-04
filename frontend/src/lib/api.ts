@@ -5,6 +5,8 @@ export const api = axios.create({ baseURL: "/" });
 api.interceptors.request.use((config) => {
   const key = localStorage.getItem("apiKey");
   if (key) config.headers["x-api-key"] = key;
+  // Lets Chat Logs show which page sent a message ("Instances page")
+  config.headers["x-botsab-source"] = `ui:${window.location.pathname}`;
   return config;
 });
 
@@ -110,6 +112,59 @@ export const getWebhookLogs = (id: string) => api.get<WebhookLog[]>(`/instances/
 // Messages
 export const sendMessage = (id: string, to: string, text: string) =>
   api.post(`/instances/${id}/messages/send`, { to, type: "text", text });
+
+// Chat Logs
+export type ChatLogStatus = "failed" | "sent" | "delivered" | "read";
+export type ChatLog = {
+  id: string;
+  sentAt: string;
+  instanceId: string;
+  source: "api" | "ui" | "campaign" | "mcp" | "other";
+  sourceDetail: string | null;
+  toJid: string;
+  toName: string | null;
+  toPhone: string | null;
+  isGroup: boolean;
+  groupSize: number | null;
+  type: string;
+  content: string | null;
+  mediaName: string | null;
+  status: ChatLogStatus;
+  error: string | null;
+  deliveredAt: string | null;
+  readAt: string | null;
+  deliveredCount: number;
+  readCount: number;
+  waMessageId: string | null;
+};
+export type ChatLogFilters = {
+  dateFrom?: string;
+  dateTo?: string;
+  timeFrom?: string;
+  timeTo?: string;
+  to?: string;
+  type?: string;
+  source?: string;
+  content?: string;
+  sent?: string;
+  receipt?: string;
+};
+export type ChatLogQuery = ChatLogFilters & { sort: string; dir: "asc" | "desc"; page: number; pageSize: number; tz: string };
+export type ChatLogStats = { all: number; sent: number; failed: number; read: number };
+export type ChatLogRecipient = { jid: string; name: string | null; phone: string | null; deliveredAt: string | null; readAt: string | null };
+
+// Drop empty filters: the API rejects empty strings for dates and times
+const chatLogParams = (q: Partial<ChatLogQuery>) =>
+  Object.fromEntries(Object.entries(q).filter(([, v]) => v !== undefined && v !== ""));
+
+export const listChatLogs = (q: ChatLogQuery) =>
+  api.get<{ items: ChatLog[]; total: number; page: number; pageSize: number; stats: ChatLogStats }>("/chat-logs", {
+    params: chatLogParams(q),
+  });
+export const getChatLog = (id: string) =>
+  api.get<{ log: ChatLog; recipients: ChatLogRecipient[]; membersKnown: boolean }>(`/chat-logs/${id}`);
+export const exportChatLogs = (q: Omit<ChatLogQuery, "page" | "pageSize">) =>
+  api.get<Blob>("/chat-logs/export.csv", { params: chatLogParams(q), responseType: "blob" });
 
 // Admin
 export type AdminUser = {

@@ -9,6 +9,8 @@ import { config } from "../config.js";
 import { isPrivateUrl } from "../webhooks/dispatcher.js";
 import { prepareVideoForWhatsApp, type VideoMeta } from "./videoMeta.js";
 import { buildMentions } from "./mentions.js";
+import { recordFailure, runWithChatLogContext, type ChatLogContext } from "./chatLog.js";
+import { describeContent } from "./chatLogFormat.js";
 
 export interface BulkOptions {
   minDelayMs: number;
@@ -312,6 +314,18 @@ export async function runCampaign(campaignId: string): Promise<void> {
   const opts: BulkOptions = { ...baseDefaults, ...campaign.options };
   const payload = campaign.message_payload;
 
+  // Chat Logs: campaign sends are logged with the list they went to
+  const listRow = await db(campaign.list_type === "group" ? "group_lists" : "contact_lists")
+    .where({ id: campaign.list_id })
+    .first("name")
+    .catch(() => undefined);
+  const logCtx: ChatLogContext = {
+    source: "campaign",
+    detail: listRow?.name ? `List: ${listRow.name}` : "Campaign",
+    userId: campaign.user_id,
+    mediaName: (payload.filename as string | undefined) ?? (payload.fileId ? String(payload.fileId).split(/[\\/]/).pop() : null),
+  };
+
   // ── 1. Load raw recipients ──────────────────────────────────────────────
   let recipients: string[] = [];
   if (campaign.list_type === "contact") {
@@ -534,7 +548,9 @@ export async function runCampaign(campaignId: string): Promise<void> {
       for (let attempt = 1; attempt <= 3; attempt++) {
         try {
           await withTimeout(
-            currentMeta.socket.sendMessage(target, content as Parameters<typeof currentMeta.socket.sendMessage>[1]),
+            runWithChatLogContext({ ...logCtx }, () =>
+              currentMeta.socket.sendMessage(target, content as Parameters<typeof currentMeta.socket.sendMessage>[1])
+            ),
             payload.type === "video" ? 300_000 : 120_000, // large videos take a while to upload
             "sendMessage"
           );
@@ -559,6 +575,7 @@ export async function runCampaign(campaignId: string): Promise<void> {
       incrementDailySent(campaign.instance_id);
     } catch (err) {
       const error = err instanceof Error ? err.message : "Unknown error";
+      void recordFailure(campaign.instance_id, target, describeContent(content), error, { ...logCtx });
       await db("bulk_campaign_results").insert({
         id: crypto.randomUUID(),
         campaign_id: campaignId,

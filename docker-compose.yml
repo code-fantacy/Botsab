@@ -44,6 +44,7 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       UPLOADS_DIR: /app/uploads
       UPLOADS_RETENTION_DAYS: ${UPLOADS_RETENTION_DAYS:-7}
+      CHAT_LOG_RETENTION_DAYS: ${CHAT_LOG_RETENTION_DAYS:-365}
       TIMEZONE: ${TIMEZONE:-Asia/Kolkata}
       WA_VERSION: ${WA_VERSION:-}
     volumes:
