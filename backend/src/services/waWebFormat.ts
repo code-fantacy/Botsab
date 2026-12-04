@@ -234,3 +234,17 @@ export function downloadName(type: string, media: WaMedia | null, id: string): s
   const ext = (media?.mimetype ?? "").split("/")[1]?.split(";")[0]?.replace("jpeg", "jpg").replace("mpeg", "mp3") || "bin";
   return clean(`${type}-${id}.${ext}`);
 }
+
+/** WhatsApp accepts edits of a message for 15 minutes after it was sent. */
+export const EDIT_WINDOW_MS = 15 * 60 * 1000;
+
+/** Why our message cannot be edited now, or null when it can. */
+export function editBlockReason(m: { fromMe: boolean; type: string; ts: Date | string }, now = Date.now()): string | null {
+  if (!m.fromMe) return "Only your own messages can be edited.";
+  if (m.type === "deleted") return "This message was deleted.";
+  if (m.type !== "text") return "Only text messages can be edited here.";
+  if (now - new Date(m.ts).getTime() > EDIT_WINDOW_MS) {
+    return "WhatsApp allows editing a message only within 15 minutes of sending it. This one was sent more than 15 minutes ago.";
+  }
+  return null;
+}

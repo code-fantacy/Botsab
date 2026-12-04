@@ -173,7 +173,12 @@ async function applyStatus(instanceId: string, waId: string, next: WaStatus, onl
   for (const r of rows) {
     if (onlyDirect && (r.chat_jid as string).endsWith("@g.us") && next !== "sent") continue;
     const status = advanceWaStatus(r.status as WaStatus | null, next);
-    if (status !== r.status) await db("wa_messages").where({ id: r.id }).update({ status });
+    if (status === r.status) continue;
+    const patch: Record<string, unknown> = { status };
+    // When it happened, for Message info (receipts carry no time; they arrive as it happens)
+    if (status === "delivered" || status === "read") patch.delivered_at = db.raw("coalesce(delivered_at, now())");
+    if (status === "read") patch.read_at = db.raw("coalesce(read_at, now())");
+    await db("wa_messages").where({ id: r.id }).update(patch);
   }
 }
 

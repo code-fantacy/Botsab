@@ -7,7 +7,7 @@ import { db } from "../db/index.js";
 import { sessionManager } from "../sessions/manager.js";
 import { escapeLike, phoneFromJid } from "../services/chatLogFormat.js";
 import { enqueueStore, selfJids } from "../services/waWeb.js";
-import { downloadName, previewText, type WaMedia } from "../services/waWebFormat.js";
+import { downloadName, editBlockReason, previewText, type WaMedia } from "../services/waWebFormat.js";
 
 // WhatsApp Web: the chats of a paired phone, for the web UI. Every signed-in
 // user sees every instance's chats (an explicit product decision, as in Chat
@@ -289,23 +289,49 @@ router.get("/:instanceId/chats/:jid/info", async (req: Request, res: Response) =
   });
 });
 
-/** Our group message: who read it, who has it but has not read it, who has not received it yet. */
+/**
+ * Message info for our message: who read it, who has it but has not read it,
+ * who has not received it yet. Groups list every current member; a private
+ * chat lists the one person.
+ */
 router.get("/:instanceId/messages/:id/receipts", async (req: Request, res: Response) => {
   const instanceId = await instanceOr404(req, res);
   if (!instanceId) return;
   const id = z.string().uuid().safeParse(req.params.id);
   if (!id.success) return res.status(404).json({ error: "Not found" });
-  const msg = await db("wa_messages").where({ id: id.data, instance_id: instanceId }).first("id", "chat_jid", "from_me");
+  const msg = await db("wa_messages")
+    .where({ id: id.data, instance_id: instanceId })
+    .first("id", "chat_jid", "from_me", "status", "delivered_at", "read_at");
   if (!msg || !msg.from_me) return res.status(404).json({ error: "Not found" });
 
+  type Entry = { jid: string; name: string | null; phone: string | null; deliveredAt: string | null; readAt: string | null; delivered: boolean; read: boolean };
+  const chatJid = msg.chat_jid as string;
+
+  if (!chatJid.endsWith("@g.us")) {
+    const chat = await db("wa_chats").where({ instance_id: instanceId, jid: chatJid }).first("name");
+    const contacts = await contactNames(instanceId, [chatJid]);
+    const status = msg.status as string | null;
+    const read = status === "read";
+    const delivered = read || status === "delivered";
+    const entry: Entry = {
+      jid: chatJid,
+      name: contacts.get(chatJid) ?? (chat?.name as string | null) ?? null,
+      phone: phoneFromJid(chatJid),
+      deliveredAt: delivered ? iso(msg.delivered_at ?? msg.read_at) : null,
+      readAt: read ? iso(msg.read_at) : null,
+      delivered,
+      read,
+    };
+    return res.json({ membersKnown: true, recipients: [entry] });
+  }
+
   const receipts = await db("wa_message_receipts").where({ message_id: msg.id }).select("participant_jid", "delivered_at", "read_at");
-  const group = await groupMembers(instanceId, msg.chat_jid as string);
-  type Entry = { jid: string; name: string | null; phone: string | null; deliveredAt: string | null; readAt: string | null };
+  const group = await groupMembers(instanceId, chatJid);
   const entries: Entry[] = [];
   const byId = new Map<string, Entry>();
   for (const m of group?.members ?? []) {
     if (m.isMe) continue;
-    const e: Entry = { jid: m.jid, name: m.name, phone: m.phone, deliveredAt: null, readAt: null };
+    const e: Entry = { jid: m.jid, name: m.name, phone: m.phone, deliveredAt: null, readAt: null, delivered: false, read: false };
     entries.push(e);
     m.ids.forEach((j) => byId.set(j, e));
   }
@@ -316,16 +342,46 @@ router.get("/:instanceId/messages/:id/receipts", async (req: Request, res: Respo
     let e = byId.get(j);
     if (!e) {
       // Someone who has left the group since
-      e = { jid: j, name: null, phone: phoneFromJid(j), deliveredAt: null, readAt: null };
+      e = { jid: j, name: null, phone: phoneFromJid(j), deliveredAt: null, readAt: null, delivered: false, read: false };
       entries.push(e);
       byId.set(j, e);
     }
     e.deliveredAt = iso(r.delivered_at ?? r.read_at);
     e.readAt = iso(r.read_at);
+    e.read = !!r.read_at;
+    e.delivered = !!(r.delivered_at ?? r.read_at);
   }
   const missing = await contactNames(instanceId, entries.filter((e) => !e.name).map((e) => e.jid));
   for (const e of entries) if (!e.name) e.name = missing.get(e.jid) ?? null;
   res.json({ membersKnown: !!group, recipients: entries });
+});
+
+/** Edits our text message on WhatsApp (both sides see the new text and "edited"). */
+router.post("/:instanceId/messages/:id/edit", async (req: Request, res: Response) => {
+  const instanceId = await instanceOr404(req, res);
+  if (!instanceId) return;
+  const id = z.string().uuid().safeParse(req.params.id);
+  if (!id.success) return res.status(404).json({ error: "Not found" });
+  const { text } = z.object({ text: z.string().trim().min(1).max(65_000) }).parse(req.body);
+
+  const msg = await db("wa_messages").where({ id: id.data, instance_id: instanceId }).first("id", "wa_id", "chat_jid", "from_me", "msg_type", "ts", "text");
+  if (!msg) return res.status(404).json({ error: "Not found" });
+  const reason = editBlockReason({ fromMe: !!msg.from_me, type: msg.msg_type as string, ts: msg.ts as Date });
+  if (reason) return res.status(409).json({ error: reason });
+  if (text === msg.text) return res.json({ ok: true });
+
+  const meta = sessionManager.getSession(instanceId);
+  if (!meta || meta.status !== "connected") return res.status(409).json({ error: "This WhatsApp number is not connected" });
+  try {
+    const key = { remoteJid: msg.chat_jid as string, id: msg.wa_id as string, fromMe: true };
+    await meta.socket.sendMessage(msg.chat_jid as string, { text, edit: key });
+  } catch (err) {
+    return res.status(502).json({ error: err instanceof Error ? err.message : "Edit failed" });
+  }
+  await db("wa_messages").where({ id: msg.id }).update({ text, edited: true });
+  // Chat Logs shows the message as it now reads
+  await db("chat_logs").where({ instance_id: instanceId, wa_message_id: msg.wa_id }).update({ content: text }).catch(() => {});
+  res.json({ ok: true });
 });
 
 // ── Media ────────────────────────────────────────────────────────────────────
