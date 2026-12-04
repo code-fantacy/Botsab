@@ -48,7 +48,30 @@ export type Instance = {
   status: "disconnected" | "qr_pending" | "connected";
   proxyUrl: string | null;
   createdAt: string;
+  phoneWatch?: PhoneWatch | null;
 };
+export type PhoneAlertSettings = {
+  enabled: boolean;
+  phones: string[];
+  offlineEnabled: boolean;
+  offlineHours: number;
+  dailyEnabled: boolean;
+  dailyTime: string;
+  backEnabled: boolean;
+};
+export type PhoneWatch = {
+  lastSeenAt: string | null;
+  offlineSince: string | null;
+  offline: boolean;
+  checking: boolean;
+  lastAlert: { at: string; kind: "offline" | "reminder" | "back" | "test"; to: string[] } | null;
+  settings: PhoneAlertSettings;
+  timezone: string;
+};
+export const savePhoneAlert = (id: string, s: Omit<PhoneAlertSettings, "phones"> & { phones: string }) =>
+  api.put<PhoneWatch>(`/instances/${id}/phone-alert`, s);
+export const testPhoneAlert = (id: string, phones: string) =>
+  api.post<{ sent: string[]; failed: { phone: string; error: string }[] }>(`/instances/${id}/phone-alert/test`, { phones });
 export const listInstances = () => api.get<Instance[]>("/instances");
 export const createInstance = (slug: string) => api.post<Instance>("/instances", { slug });
 export const deleteInstance = (id: string) => api.delete(`/instances/${id}`);

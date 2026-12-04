@@ -8,6 +8,8 @@ import { requireApiKey, requireInstanceOwner } from "../auth/middleware.js";
 import { db } from "../db/index.js";
 import { sessionManager } from "../sessions/manager.js";
 import { config } from "../config.js";
+import { deleteWatch, saveSettings, sendTestAlert, watchInfo, watchInfoFor } from "../services/phoneWatch.js";
+import { OFFLINE_HOURS, parsePhones, parseTime } from "../services/phoneWatchLogic.js";
 
 const router = Router();
 
@@ -18,6 +20,7 @@ router.get("/", async (req: Request, res: Response) => {
     .where({ user_id: req.userId })
     .select("id", "slug", "phone_number", "status", "proxy_url", "created_at")
     .orderBy("created_at", "desc");
+  const watch = await watchInfoFor(instances.map((i) => i.id as string));
 
   res.json(instances.map((i) => ({
     id: i.id,
@@ -26,6 +29,7 @@ router.get("/", async (req: Request, res: Response) => {
     status: i.status,
     proxyUrl: i.proxy_url ?? null,
     createdAt: i.created_at,
+    phoneWatch: watch.get(i.id) ?? null,
   })));
 });
 
@@ -126,8 +130,55 @@ router.patch("/:instanceId/proxy", requireInstanceOwner, async (req: Request, re
   res.json({ proxyUrl: url });
 });
 
+// ── Phone offline alerts ─────────────────────────────────────────────────────
+
+const alertSchema = z.object({
+  enabled: z.boolean(),
+  phones: z.string().max(300),
+  offlineEnabled: z.boolean(),
+  offlineHours: z.number().int().refine((h) => (OFFLINE_HOURS as readonly number[]).includes(h), "offlineHours must be 1, 3, 6, 12 or 24"),
+  dailyEnabled: z.boolean(),
+  dailyTime: z.string().refine((t) => parseTime(t) !== null, "dailyTime must be HH:MM"),
+  backEnabled: z.boolean(),
+});
+
+function phonesOrError(raw: string, res: Response): string[] | null {
+  const { phones, invalid } = parsePhones(raw, config.phoneAlertCountryCode);
+  if (invalid.length) {
+    res.status(400).json({ error: `Not a phone number: ${invalid.join(", ")}. Use the country code first, e.g. 972501234567.` });
+    return null;
+  }
+  return phones;
+}
+
+router.put("/:instanceId/phone-alert", requireInstanceOwner, async (req: Request, res: Response) => {
+  const parsed = alertSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid settings" });
+  const phones = phonesOrError(parsed.data.phones, res);
+  if (!phones) return;
+  if (parsed.data.enabled && phones.length === 0) {
+    return res.status(400).json({ error: "Add at least one phone number to alert" });
+  }
+  await saveSettings(req.params.instanceId, { ...parsed.data, phones });
+  const [info] = (await watchInfoFor([req.params.instanceId])).values();
+  res.json(info ?? watchInfo(req.params.instanceId, undefined));
+});
+
+router.post("/:instanceId/phone-alert/test", requireInstanceOwner, async (req: Request, res: Response) => {
+  const raw = z.object({ phones: z.string().max(300) }).safeParse(req.body);
+  if (!raw.success) return res.status(400).json({ error: "phones is required" });
+  const phones = phonesOrError(raw.data.phones, res);
+  if (!phones) return;
+  if (phones.length === 0) return res.status(400).json({ error: "Add at least one phone number to alert" });
+  const result = await sendTestAlert(req.params.instanceId, phones);
+  if (!result) return res.status(409).json({ error: "Instance not connected" });
+  if (result.sent.length === 0) return res.status(502).json({ error: result.failed[0]?.error ?? "Send failed", ...result });
+  res.json(result);
+});
+
 router.delete("/:instanceId", requireInstanceOwner, async (req: Request, res: Response) => {
   await sessionManager.destroySession(req.params.instanceId, true);
+  await deleteWatch(req.params.instanceId);
   await db("instances").where({ id: req.params.instanceId }).delete();
   res.status(204).send();
 });
