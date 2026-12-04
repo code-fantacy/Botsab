@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { proto } from "@whiskeysockets/baileys";
 import {
   advanceWaStatus,
   describeWaContent,
@@ -94,4 +95,18 @@ test("previewText and file names", () => {
   assert.equal(fmtDuration(125), "2:05");
   assert.equal(downloadName("image", { mimetype: "image/jpeg", fileName: null, size: null }, "ID1"), "image-ID1.jpg");
   assert.equal(downloadName("document", { mimetype: null, fileName: "חשבונית/נוב.pdf", size: null }, "x"), "חשבונית_נוב.pdf");
+});
+
+test("describeWaContent and protocolAction: real protobuf messages (fields on the prototype)", () => {
+  const text = proto.Message.fromObject({ extendedTextMessage: { text: "שלום" } });
+  assert.equal(describeWaContent(text)?.text, "שלום");
+  assert.equal(describeWaContent(proto.Message.fromObject({ conversation: "hi" }))?.type, "text");
+  const img = proto.Message.fromObject({ imageMessage: { caption: "c", jpegThumbnail: Buffer.from([9]) } });
+  assert.equal(describeWaContent(img)?.type, "image");
+  assert.equal(describeWaContent(img)?.thumb, Buffer.from([9]).toString("base64"));
+  assert.equal(describeWaContent(proto.Message.fromObject({ protocolMessage: { type: 0, key: { id: "Z" } } })), null);
+  assert.deepEqual(protocolAction(proto.Message.fromObject({ protocolMessage: { type: 0, key: { id: "Z" } } })), { kind: "revoke", id: "Z" });
+  assert.equal(protocolAction(text), null);
+  const wrapped = proto.Message.fromObject({ ephemeralMessage: { message: { conversation: "e" } } });
+  assert.equal(describeWaContent(wrapped)?.text, "e");
 });

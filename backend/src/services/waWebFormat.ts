@@ -112,7 +112,9 @@ export function describeWaContent(content: unknown): WaContent | null {
   const c = unwrap(content);
   if (!c) return null;
   const keys = Object.keys(c).filter((k) => c[k] !== null && c[k] !== undefined);
-  if (keys.length === 0 || keys.every((k) => SKIP.has(k)) || "protocolMessage" in c) return null;
+  // Not `"protocolMessage" in c`: Baileys messages are protobuf objects whose
+  // prototype carries every field (as null), so `in` is always true
+  if (keys.length === 0 || keys.every((k) => SKIP.has(k)) || c.protocolMessage) return null;
 
   const base = { media: null, thumb: null, downloadable: false } as const;
   if (str(c.conversation)) return { ...base, type: "text", text: c.conversation as string };
