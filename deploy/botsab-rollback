@@ -22,7 +22,8 @@ env_get() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- || true; }
 env_set() {
   if grep -qE "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else echo "$1=$2" >> .env; fi
 }
-psql_q() { "${COMPOSE[@]}" exec -T postgres psql -U botsab_user -d botsab -Atc "$1"; }
+# </dev/null: exec would otherwise read this script's stdin (when piped in)
+psql_q() { "${COMPOSE[@]}" exec -T postgres psql -U botsab_user -d botsab -Atc "$1" </dev/null; }
 
 echo "==> Rolling back to $PREV_OWNER $PREV_TAG"
 
