@@ -4,6 +4,7 @@ import makeWASocket, {
   makeCacheableSignalKeyStore,
   WASocket,
   Browsers,
+  type GroupMetadata,
 } from "@whiskeysockets/baileys";
 import { Boom } from "@hapi/boom";
 import pino from "pino";
@@ -17,6 +18,7 @@ import { db } from "../db/index.js";
 import { enrichMessage, normalizeJid } from "../services/incoming.js";
 import { messageBuffer, toContextMessage } from "../services/messageBuffer.js";
 import { webhookDispatcher } from "../webhooks/dispatcher.js";
+import { instrumentSocket, handleMessageUpdates, handleReceiptUpdates } from "../services/chatLog.js";
 import { resolveWaVersion } from "./waVersion.js";
 import { config } from "../config.js";
 import { logger } from "../utils/logger.js";
@@ -137,6 +139,9 @@ class SessionManager {
 
     this.sessions.set(instanceId, meta);
 
+    // Chat Logs: record every message sent through this socket
+    instrumentSocket(socket, instanceId, (jid) => this.getGroupMetadata(instanceId, jid));
+
     socket.ev.on("creds.update", saveCreds);
 
     socket.ev.on("connection.update", async (update) => {
@@ -243,7 +248,18 @@ class SessionManager {
       }
     });
 
+    // Delivery/read status of 1:1 messages we sent (Chat Logs)
+    socket.ev.on("messages.update", (updates) => {
+      handleMessageUpdates(instanceId, updates).catch((err) =>
+        logger.warn({ instanceId, err: err instanceof Error ? err.message : err }, "Chat log status update failed")
+      );
+    });
+
     socket.ev.on("message-receipt.update", async (updates) => {
+      // Per-member receipts of group messages (Chat Logs)
+      handleReceiptUpdates(instanceId, updates).catch((err) =>
+        logger.warn({ instanceId, err: err instanceof Error ? err.message : err }, "Chat log receipt update failed")
+      );
       this.emit(instanceId, "message.receipt", { updates });
       await webhookDispatcher.send(instanceId, "message.receipt", { updates: updates as unknown as Record<string, unknown>[] });
     });
@@ -308,6 +324,22 @@ class SessionManager {
 
   getSession(instanceId: InstanceId): SessionMeta | undefined {
     return this.sessions.get(instanceId);
+  }
+
+  /** Group metadata from the cache, else fetched (and cached) while the instance is connected. */
+  async getGroupMetadata(instanceId: InstanceId, jid: string): Promise<GroupMetadata | undefined> {
+    const cache = this.groupMetaCache.get(instanceId);
+    const hit = cache?.get(jid);
+    if (hit) return hit as GroupMetadata;
+    const meta = this.sessions.get(instanceId);
+    if (!meta || meta.status !== "connected") return undefined;
+    try {
+      const fetched = await meta.socket.groupMetadata(jid);
+      cache?.set(jid, fetched);
+      return fetched;
+    } catch {
+      return undefined;
+    }
   }
 
   getLastMsgKey(instanceId: InstanceId, jid: string): WAMsgKey | undefined {

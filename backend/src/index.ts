@@ -13,6 +13,8 @@ import { errorHandler } from "./utils/errors.js";
 import { logger } from "./utils/logger.js";
 import { requireApiKey } from "./auth/middleware.js";
 import { startUploadsCleanup } from "./services/uploadsCleanup.js";
+import { chatLogMiddleware, startChatLogCleanup } from "./services/chatLog.js";
+import chatLogsRouter from "./routes/chatLogs.js";
 
 import authRouter from "./routes/auth.js";
 import keysRouter from "./routes/keys.js";
@@ -53,6 +55,10 @@ app.use(
   })
 );
 
+// Chat Logs: tag each request with where it came from (API, web UI, MCP) so
+// messages it sends are logged with their source
+app.use(chatLogMiddleware);
+
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
@@ -81,6 +87,7 @@ app.use("/contact-lists", contactListsRouter);
 app.use("/group-lists", groupListsRouter);
 app.use("/admin", adminRouter);
 app.use("/media", mediaRouter);
+app.use("/chat-logs", chatLogsRouter);
 
 app.get("/uploads/:filename", requireApiKey, (req, res) => {
   const filename = path.basename(req.params.filename);
@@ -141,6 +148,7 @@ app.listen(config.port, async () => {
   await cleanupStaleCampaigns();
   await restoreActiveSessions();
   startUploadsCleanup();
+  startChatLogCleanup();
   logger.info({ port: config.port }, "Botsab API running");
 });
 

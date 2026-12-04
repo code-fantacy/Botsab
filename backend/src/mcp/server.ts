@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { sessionManager } from "../sessions/manager.js";
+import { recordContentFailure } from "../services/chatLog.js";
 import {
   createWebhook,
   deleteWebhook,
@@ -153,10 +154,12 @@ export function createBotsabMcpServer(userId: string): McpServer {
             break;
         }
 
-        const result = await meta.socket.sendMessage(
-          jid,
-          content as Parameters<typeof meta.socket.sendMessage>[1]
-        );
+        const result = await meta.socket
+          .sendMessage(jid, content as Parameters<typeof meta.socket.sendMessage>[1])
+          .catch((e: Error) => {
+            void recordContentFailure(instanceId, jid, content, e.message);
+            throw e;
+          });
         return ok({ messageId: result?.key?.id, status: "sent" });
       } catch (e) { return err((e as Error).message); }
     }
@@ -195,8 +198,13 @@ export function createBotsabMcpServer(userId: string): McpServer {
               case "audio":    content = { audio: { url: msg.url! } }; break;
               case "video":    content = { video: { url: msg.url! }, caption: msg.caption }; break;
             }
-            const r = await meta.socket.sendMessage(jid, content as Parameters<typeof meta.socket.sendMessage>[1]);
-            results.push({ to: msg.to, status: "sent", messageId: r?.key?.id });
+            try {
+              const r = await meta.socket.sendMessage(jid, content as Parameters<typeof meta.socket.sendMessage>[1]);
+              results.push({ to: msg.to, status: "sent", messageId: r?.key?.id });
+            } catch (e) {
+              void recordContentFailure(instanceId, jid, content, (e as Error).message);
+              throw e;
+            }
           } catch (e) {
             results.push({ to: msg.to, status: "failed", error: (e as Error).message });
           }
@@ -273,7 +281,12 @@ export function createBotsabMcpServer(userId: string): McpServer {
           case "video":    if (!url) return err("url is required"); content = { video: { url }, caption }; break;
         }
 
-        const result = await meta.socket.sendMessage(jid, content as Parameters<typeof meta.socket.sendMessage>[1]);
+        const result = await meta.socket
+          .sendMessage(jid, content as Parameters<typeof meta.socket.sendMessage>[1])
+          .catch((e: Error) => {
+            void recordContentFailure(instanceId, jid, content, e.message);
+            throw e;
+          });
         return ok({ messageId: result?.key?.id, groupId: jid, status: "sent" });
       } catch (e) { return err((e as Error).message); }
     }

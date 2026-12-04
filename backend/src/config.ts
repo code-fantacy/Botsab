@@ -10,6 +10,8 @@ export const config = {
   uploadsDir: process.env.UPLOADS_DIR ?? "./uploads",
   // Uploaded media older than this is deleted hourly (0 disables cleanup)
   uploadsRetentionDays: parseInt(process.env.UPLOADS_RETENTION_DAYS ?? "7"),
+  // Chat Logs older than this are deleted daily (0 keeps them forever)
+  chatLogRetentionDays: parseInt(process.env.CHAT_LOG_RETENTION_DAYS ?? "365"),
   rateLimitWindowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS ?? "60000"),
   rateLimitMax: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS ?? "100"),
   webhookTimeoutMs: parseInt(process.env.WEBHOOK_TIMEOUT_MS ?? "10000"),

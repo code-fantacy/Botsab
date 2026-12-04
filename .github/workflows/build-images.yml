@@ -1,7 +1,7 @@
 name: "Build and Push Images"
 
 # Builds backend and frontend images and pushes them to
-# ghcr.io/halleshubham/botsab-backend and ghcr.io/halleshubham/botsab-frontend,
+# ghcr.io/<repo owner>/botsab-backend and ghcr.io/<repo owner>/botsab-frontend,
 # for Coolify to pull via docker-compose.prod.yml instead of building from
 # source on the deploy host.
 #
@@ -51,6 +51,9 @@ jobs:
           EVENT: ${{ github.event_name }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
+          # Images go to the registry of whoever owns this repo (a fork
+          # publishes its own images); ghcr names must be lower case
+          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
           if [ "$EVENT" = "workflow_run" ]; then
             # If master moved on while this commit's CI ran, the newer commit's
             # own CI will publish latest - don't overwrite it with older code
@@ -62,12 +65,12 @@ jobs:
             fi
             short=${HEAD_SHA:0:7}
             # latest for Coolify, plus an immutable sha tag to roll back to
-            echo "backend=ghcr.io/halleshubham/botsab-backend:latest,ghcr.io/halleshubham/botsab-backend:sha-$short" >> "$GITHUB_OUTPUT"
-            echo "frontend=ghcr.io/halleshubham/botsab-frontend:latest,ghcr.io/halleshubham/botsab-frontend:sha-$short" >> "$GITHUB_OUTPUT"
+            echo "backend=ghcr.io/$owner/botsab-backend:latest,ghcr.io/$owner/botsab-backend:sha-$short" >> "$GITHUB_OUTPUT"
+            echo "frontend=ghcr.io/$owner/botsab-frontend:latest,ghcr.io/$owner/botsab-frontend:sha-$short" >> "$GITHUB_OUTPUT"
           else
             tag=${INPUT_TAG:-latest}
-            echo "backend=ghcr.io/halleshubham/botsab-backend:$tag" >> "$GITHUB_OUTPUT"
-            echo "frontend=ghcr.io/halleshubham/botsab-frontend:$tag" >> "$GITHUB_OUTPUT"
+            echo "backend=ghcr.io/$owner/botsab-backend:$tag" >> "$GITHUB_OUTPUT"
+            echo "frontend=ghcr.io/$owner/botsab-frontend:$tag" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Set up Docker Buildx

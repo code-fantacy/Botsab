@@ -11,6 +11,8 @@ import { downloadMediaMessage, type proto } from "@whiskeysockets/baileys";
 import pino from "pino";
 import { assertDownloadableMedia, describeMedia, quotedOption } from "../services/incoming.js";
 import { messageBuffer, MAX_MESSAGES_PER_CHAT } from "../services/messageBuffer.js";
+import { recordFailure } from "../services/chatLog.js";
+import { describeRequestBody } from "../services/chatLogFormat.js";
 
 const router = Router({ mergeParams: true });
 
@@ -132,7 +134,9 @@ router.post("/sendBulk", async (req: Request, res: Response) => {
       const result = await sendSingleMessage(req.params.instanceId, msg);
       results.push({ ...result, to: msg.to });
     } catch (err: unknown) {
-      results.push({ error: err instanceof Error ? err.message : "Send failed", to: msg.to });
+      const error = err instanceof Error ? err.message : "Send failed";
+      results.push({ error, to: msg.to });
+      void recordFailure(req.params.instanceId, msg.to, describeRequestBody(msg), error);
     }
     if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
   }
