@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "async_hooks";
 import type { Request, Response, NextFunction } from "express";
-import type { GroupMetadata, MessageUserReceiptUpdate, WAMessageUpdate, WASocket } from "@whiskeysockets/baileys";
+import { jidNormalizedUser, type GroupMetadata, type MessageUserReceiptUpdate, type WAMessageUpdate, type WASocket } from "@whiskeysockets/baileys";
 import { db } from "../db/index.js";
 import { config } from "../config.js";
 import { logger } from "../utils/logger.js";
@@ -96,6 +96,13 @@ export function chatLogMiddleware(req: Request, res: Response, next: NextFunctio
 
 type GroupMetaFn = (jid: string) => Promise<GroupMetadata | undefined>;
 const groupMetaResolvers = new Map<string, GroupMetaFn>();
+const sockets = new Map<string, WASocket>();
+
+/** Our own account's JIDs (phone and LID), so our other devices' receipts are not counted. */
+function selfJids(instanceId: string): Set<string> {
+  const user = sockets.get(instanceId)?.user;
+  return new Set([user?.id, user?.lid].filter((j): j is string => !!j).map(jidNormalizedUser));
+}
 
 // Inserts still in flight, so a receipt that arrives first waits for its row
 const pendingInserts = new Map<string, Promise<void>>();
@@ -109,7 +116,9 @@ async function recipientInfo(instanceId: string, jid: string): Promise<{ name: s
   try {
     if (jid.endsWith("@g.us")) {
       const meta = await groupMetaResolvers.get(instanceId)?.(jid);
-      return { name: meta?.subject ?? null, groupSize: meta?.participants?.length ?? null };
+      // Members other than us: the people who can receive and read it
+      const size = meta?.participants?.length;
+      return { name: meta?.subject ?? null, groupSize: size ? size - 1 : null };
     }
     return { name: await contactName(instanceId, jid), groupSize: null };
   } catch {
@@ -191,6 +200,7 @@ export function recordContentFailure(instanceId: string, to: string, content: un
  */
 export function instrumentSocket(socket: WASocket, instanceId: string, groupMeta: GroupMetaFn): void {
   groupMetaResolvers.set(instanceId, groupMeta);
+  sockets.set(instanceId, socket);
   const original = socket.sendMessage.bind(socket);
   const wrapped: typeof socket.sendMessage = async (jid, content, options) => {
     const result = await original(jid, content, options);
@@ -244,10 +254,11 @@ export async function handleMessageUpdates(instanceId: string, updates: WAMessag
 /** Group messages: one receipt per member arrives as message-receipt.update. */
 export async function handleReceiptUpdates(instanceId: string, updates: MessageUserReceiptUpdate[]): Promise<void> {
   const touched = new Set<string>();
+  const self = selfJids(instanceId);
   for (const u of updates) {
     const waId = u.key?.id;
-    const user = u.receipt?.userJid;
-    if (!waId || !user) continue;
+    const user = u.receipt?.userJid ? jidNormalizedUser(u.receipt.userJid) : null;
+    if (!waId || !user || self.has(user)) continue;
     const row = await findLog(instanceId, waId);
     if (!row) continue;
     const read = toDate(u.receipt.readTimestamp) ?? toDate(u.receipt.playedTimestamp);
