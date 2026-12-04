@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Deploys a Botsab image version and keeps what ran before it, so that
+# botsab-rollback can return to it in one command.
+#
+#   sudo botsab-release <image-owner> <image-tag>
+#   e.g. sudo botsab-release code-fantacy sha-1a2b3c4
+#
+# Steps: back up the database, tag the running images locally as
+# rollback-<time>, pull the new images (nothing changes if that fails), switch
+# IMAGE_OWNER/IMAGE_TAG in .env, start, and wait until the backend reports it
+# is running. If it does not come up healthy, it rolls back by itself.
+set -euo pipefail
+
+DIR=${BOTSAB_DIR:-/opt/botsab}
+NEW_OWNER=${1:?usage: botsab-release <image-owner> <image-tag>}
+NEW_TAG=${2:?usage: botsab-release <image-owner> <image-tag>}
+HERE=$(cd "$(dirname "$0")" && pwd)
+
+cd "$DIR"
+COMPOSE=(docker compose -f docker-compose.prod.yml)
+STATE_DIR="$DIR/releases"
+STAMP=$(date +%Y%m%d-%H%M%S)
+mkdir -p "$STATE_DIR"
+
+env_get() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- || true; }
+env_set() {
+  if grep -qE "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else echo "$1=$2" >> .env; fi
+}
+health_url() {
+  local p; p=$(env_get HTTP_PORT); p=${p:-80}
+  case "$p" in *:*) echo "http://$p/health" ;; *) echo "http://127.0.0.1:$p/health" ;; esac
+}
+# Healthy = the backend logged its start line after $1 (migrations and session
+# restore done) and /health answers through nginx
+healthy() {
+  local since=$1 url; url=$(health_url)
+  for _ in $(seq 1 40); do
+    if "${COMPOSE[@]}" logs --since "$since" backend 2>/dev/null | grep -q "Botsab API running" \
+      && curl -fsS -m 5 "$url" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 3
+  done
+  return 1
+}
+
+OLD_OWNER=$(env_get IMAGE_OWNER); OLD_OWNER=${OLD_OWNER:-halleshubham}
+OLD_TAG=$(env_get IMAGE_TAG); OLD_TAG=${OLD_TAG:-latest}
+ROLLBACK_TAG="rollback-$STAMP"
+
+echo "==> Current version: $OLD_OWNER $OLD_TAG"
+echo "==> New version:     $NEW_OWNER $NEW_TAG"
+
+echo "==> Pulling the new images"
+IMAGE_OWNER="$NEW_OWNER" IMAGE_TAG="$NEW_TAG" "${COMPOSE[@]}" pull backend nginx
+
+echo "==> Backing up the database"
+if [ -x /usr/local/bin/botsab-backup ]; then /usr/local/bin/botsab-backup; else echo "(no botsab-backup found, skipped)"; fi
+
+echo "==> Keeping the running images as $ROLLBACK_TAG"
+for svc in backend nginx; do
+  cid=$("${COMPOSE[@]}" ps -q "$svc")
+  [ -n "$cid" ] || { echo "$svc is not running; aborting before any change"; exit 1; }
+  name=$([ "$svc" = backend ] && echo botsab-backend || echo botsab-frontend)
+  docker tag "$(docker inspect --format '{{.Image}}' "$cid")" "ghcr.io/$OLD_OWNER/$name:$ROLLBACK_TAG"
+done
+OLD_MIGRATIONS=$(docker run --rm --entrypoint ls "ghcr.io/$OLD_OWNER/botsab-backend:$ROLLBACK_TAG" dist/db/migrations \
+  | grep '\.js$' | tr '\n' ' ')
+
+cat > "$STATE_DIR/$STAMP.env" <<EOF
+# Written by botsab-release; read by botsab-rollback
+PREV_OWNER=$OLD_OWNER
+PREV_TAG=$ROLLBACK_TAG
+PREV_MIGRATIONS="$OLD_MIGRATIONS"
+NEW_OWNER=$NEW_OWNER
+NEW_TAG=$NEW_TAG
+EOF
+ln -sfn "$STATE_DIR/$STAMP.env" "$STATE_DIR/last.env"
+
+echo "==> Starting $NEW_OWNER $NEW_TAG"
+env_set IMAGE_OWNER "$NEW_OWNER"
+env_set IMAGE_TAG "$NEW_TAG"
+START=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+"${COMPOSE[@]}" up -d backend nginx
+
+if healthy "$START"; then
+  echo "==> Done. Running $NEW_OWNER $NEW_TAG"
+  echo "    To go back: sudo botsab-rollback"
+else
+  echo "!!  The new version did not come up healthy. Rolling back."
+  "${COMPOSE[@]}" logs --since "$START" --tail 40 backend || true
+  "$HERE/botsab-rollback" "$STATE_DIR/$STAMP.env"
+  exit 1
+fi

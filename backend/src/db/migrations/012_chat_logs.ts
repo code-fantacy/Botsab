@@ -2,7 +2,12 @@ import { Knex } from "knex";
 
 // Chat Logs: every outgoing message sent through Botsab (API, web UI,
 // campaigns, MCP), with its delivery and read receipts.
+//
+// Safe to run again over existing tables: a rollback to an older image
+// (deploy/botsab-rollback) removes only this migration's knex_migrations row,
+// so the logs survive and a later redeploy picks the same tables up.
 export async function up(knex: Knex): Promise<void> {
+  if (await knex.schema.hasTable("chat_logs")) return;
   await knex.schema.createTable("chat_logs", (t) => {
     t.uuid("id").primary().defaultTo(knex.raw("gen_random_uuid()"));
     // No foreign keys to instances/users: the history outlives a deleted
