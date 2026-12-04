@@ -198,7 +198,9 @@ export type WaMessage = {
 };
 export type WaMember = { jid: string; name: string | null; phone: string | null; admin: "admin" | "superadmin" | null; isMe: boolean };
 export type WaGroupInfo = { subject: string | null; description: string | null; count: number; adminCount: number; members: WaMember[] };
-export type WaRecipient = { jid: string; name: string | null; phone: string | null; deliveredAt: string | null; readAt: string | null };
+export type WaRecipient = {
+  jid: string; name: string | null; phone: string | null; deliveredAt: string | null; readAt: string | null; delivered: boolean; read: boolean;
+};
 
 const waChat = (instanceId: string, jid: string) => `/wa-web/${encodeURIComponent(instanceId)}/chats/${encodeURIComponent(jid)}`;
 export const listWaInstances = () => api.get<WaInstance[]>("/wa-web/instances");
@@ -212,6 +214,8 @@ export const sendWaText = (instanceId: string, jid: string, text: string) =>
 export const getWaGroupInfo = (instanceId: string, jid: string) => api.get<WaGroupInfo>(`${waChat(instanceId, jid)}/info`);
 export const getWaReceipts = (instanceId: string, messageId: string) =>
   api.get<{ membersKnown: boolean; recipients: WaRecipient[] }>(`/wa-web/${encodeURIComponent(instanceId)}/messages/${messageId}/receipts`);
+export const editWaMessage = (instanceId: string, messageId: string, text: string) =>
+  api.post<{ ok: boolean }>(`/wa-web/${encodeURIComponent(instanceId)}/messages/${messageId}/edit`, { text });
 export const getWaMedia = (instanceId: string, messageId: string) =>
   api.get<Blob>(`/wa-web/${encodeURIComponent(instanceId)}/messages/${messageId}/media`, { responseType: "blob" });
 

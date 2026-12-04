@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check, CheckCheck, Clock, Download, FileText, Image as ImageIcon, Info, Loader2, MapPin, MessagesSquare,
-  Mic, Pause, Play, Search, SendHorizontal, Sticker, UserRound, Users, Video, X, BarChart3, Contact,
+  Mic, Pause, Play, Search, SendHorizontal, Sticker, UserRound, Users, Video, X, BarChart3, Contact, Pencil,
 } from "lucide-react";
+import { WaText } from "@/lib/waFormat";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import {
+  editWaMessage,
   getWaGroupInfo,
   getWaMedia,
   getWaReceipts,
@@ -99,6 +101,18 @@ function apiError(err: unknown, fallback: string): string {
   return fallback;
 }
 
+// WhatsApp accepts edits for 15 minutes after sending (the server checks too)
+const EDIT_WINDOW_MS = 15 * 60 * 1000;
+function editBlockReason(m: WaMessage, connected: boolean): string | null {
+  if (m.type === "deleted") return "This message was deleted.";
+  if (m.type !== "text") return "Only text messages can be edited here.";
+  if (Date.now() - new Date(m.ts).getTime() > EDIT_WINDOW_MS) {
+    return "WhatsApp allows editing a message only within 15 minutes of sending it. This one was sent more than 15 minutes ago.";
+  }
+  if (!connected) return "The number is not connected, so the message cannot be edited now.";
+  return null;
+}
+
 // Media files fetched once per page visit
 const mediaCache = new Map<string, Promise<string>>();
 function mediaUrl(instanceId: string, messageId: string): Promise<string> {
@@ -168,6 +182,7 @@ export function WhatsAppWeb() {
   const [filter, setFilter] = useState<Filter>("all");
   const [infoOpen, setInfoOpen] = useState(false);
   const [receiptsFor, setReceiptsFor] = useState<WaMessage | null>(null);
+  const [editing, setEditing] = useState<WaMessage | null>(null);
   const [viewer, setViewer] = useState<WaMessage | null>(null);
 
   // Default to the remembered instance, else the first connected one
@@ -213,11 +228,13 @@ export function WhatsAppWeb() {
     setInstanceId(id);
     setSelected(null);
     setInfoOpen(false);
+    setEditing(null);
   }
 
   function openChat(jid: string) {
     setSelected(jid);
     setInfoOpen(false);
+    setEditing(null);
   }
 
   const unreadTotal = (chats.data ?? []).filter((c) => c.unread > 0).length;
@@ -321,6 +338,8 @@ export function WhatsAppWeb() {
                 onBack={() => setSelected(null)}
                 onOpenInfo={() => setInfoOpen(true)}
                 onReceipts={setReceiptsFor}
+                editing={editing}
+                onEditDone={() => setEditing(null)}
                 onView={setViewer}
               />
             ) : (
@@ -338,7 +357,14 @@ export function WhatsAppWeb() {
       )}
 
       {instanceId && receiptsFor && (
-        <ReceiptsDialog instanceId={instanceId} message={receiptsFor} groupName={current ? chatTitle(current) : ""} onClose={() => setReceiptsFor(null)} />
+        <MessageInfoDialog
+          instanceId={instanceId}
+          message={receiptsFor}
+          chatName={current ? chatTitle(current) : ""}
+          editBlock={editBlockReason(receiptsFor, connected)}
+          onEdit={() => { setEditing(receiptsFor); setReceiptsFor(null); }}
+          onClose={() => setReceiptsFor(null)}
+        />
       )}
       {instanceId && viewer && (
         <MediaViewer instanceId={instanceId} message={viewer} chatName={current ? chatTitle(current) : ""} onClose={() => setViewer(null)} />
@@ -372,7 +398,8 @@ function ChatRow({ chat, active, onOpen }: { chat: WaChat; active: boolean; onOp
             {last?.fromMe && <Ticks status={last.status} className="shrink-0" />}
             {last && TYPE_ICON[last.type]}
             <span className="truncate">
-              {last ? `${last.fromMe ? "You: " : last.sender ? `${last.sender.split(" ")[0]}: ` : ""}${last.preview}` : ""}
+              {last && (last.fromMe ? "You: " : last.sender ? `${last.sender.split(" ")[0]}: ` : "")}
+              {last && <WaText text={last.preview} />}
             </span>
           </span>
           {chat.unread > 0 && (
@@ -391,7 +418,7 @@ function ChatRow({ chat, active, onOpen }: { chat: WaChat; active: boolean; onOp
 type Pending = { tempId: string; text: string; ts: string; failed?: boolean };
 
 function Conversation({
-  instanceId, chat, connected, onBack, onOpenInfo, onReceipts, onView,
+  instanceId, chat, connected, onBack, onOpenInfo, onReceipts, onView, editing, onEditDone,
 }: {
   instanceId: string;
   chat: WaChat;
@@ -399,6 +426,8 @@ function Conversation({
   onBack: () => void;
   onOpenInfo: () => void;
   onReceipts: (m: WaMessage) => void;
+  editing: WaMessage | null;
+  onEditDone: () => void;
   onView: (m: WaMessage) => void;
 }) {
   const qc = useQueryClient();
@@ -420,6 +449,13 @@ function Conversation({
   const [olderHasMore, setOlderHasMore] = useState<boolean | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  // Edit mode: the composer holds the message's text
+  useEffect(() => {
+    if (!editing) return;
+    setDraft(editing.text ?? "");
+    setTimeout(() => inputRef.current?.focus(), 0);
+  }, [editing]);
   const [pending, setPending] = useState<Pending[]>([]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const title = chatTitle(chat);
@@ -451,7 +487,32 @@ function Conversation({
     }
   }
 
+  function cancelEdit() {
+    setDraft("");
+    onEditDone();
+  }
+
+  async function saveEdit(m: WaMessage) {
+    const text = draft.trim();
+    if (!text || saving) return;
+    setSaving(true);
+    try {
+      await editWaMessage(instanceId, m.id, text);
+      setDraft("");
+      onEditDone();
+      // Older pages are kept apart: update the edited message there too
+      setOlder((prev) => prev.map((x) => (x.id === m.id ? { ...x, text, edited: true } : x)));
+      await qc.invalidateQueries({ queryKey: ["wa-messages", instanceId, chat.jid] });
+      qc.invalidateQueries({ queryKey: ["wa-chats", instanceId] });
+    } catch (err) {
+      toast({ title: "Message not edited", description: apiError(err, "Edit failed"), variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function send() {
+    if (editing) return saveEdit(editing);
     const text = draft.trim();
     if (!text || !connected) return;
     const p: Pending = { tempId: crypto.randomUUID(), text, ts: new Date().toISOString() };
@@ -470,6 +531,11 @@ function Conversation({
   }
 
   function onKey(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Escape" && editing) {
+      e.preventDefault();
+      cancelEdit();
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       void send();
@@ -496,7 +562,7 @@ function Conversation({
         instanceId={instanceId}
         message={m}
         showSender={chat.isGroup && !m.fromMe && who !== prevSender}
-        onReceipts={chat.isGroup && m.fromMe ? () => onReceipts(m) : undefined}
+        onReceipts={m.fromMe ? () => onReceipts(m) : undefined}
         onView={() => onView(m)}
       />
     );
@@ -568,13 +634,25 @@ function Conversation({
         </div>
       </div>
 
+      {editing && (
+        <div className="flex shrink-0 items-center gap-2.5 border-t border-green-200 bg-green-50 px-4 py-2">
+          <Pencil className="h-4 w-4 shrink-0 text-green-700" />
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-green-700">Editing message</div>
+            <div dir="auto" className="truncate text-[13px] text-slate-600">{editing.text}</div>
+          </div>
+          <button type="button" onClick={cancelEdit} aria-label="Cancel editing" className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-green-100">
+            <X className="h-3.5 w-3.5 text-slate-700" />
+          </button>
+        </div>
+      )}
       <div className="flex shrink-0 items-end gap-2 border-t bg-white px-3 py-2.5">
         <textarea
           ref={inputRef}
           dir="auto"
           rows={1}
           aria-label="Type a message"
-          placeholder={connected ? "Type a message" : "The number is not connected: sending is unavailable"}
+          placeholder={!connected ? "The number is not connected: sending is unavailable" : editing ? "Edit the message" : "Type a message"}
           disabled={!connected}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -585,11 +663,12 @@ function Conversation({
         <button
           type="button"
           onClick={() => void send()}
-          disabled={!connected || !draft.trim()}
-          aria-label="Send"
+          disabled={!connected || !draft.trim() || saving}
+          aria-label={editing ? "Save edit" : "Send"}
+          title={editing ? "Save edit" : "Send"}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary text-white transition-opacity hover:bg-green-700 disabled:opacity-40"
         >
-          <SendHorizontal className="h-[18px] w-[18px]" />
+          {saving ? <Loader2 className="h-[18px] w-[18px] animate-spin" /> : editing ? <Check className="h-5 w-5" /> : <SendHorizontal className="h-[18px] w-[18px]" />}
         </button>
       </div>
     </>
@@ -643,7 +722,7 @@ function Bubble({
         <div
           role="button"
           tabIndex={0}
-          title="Who received and read it"
+          title="Message info"
           onClick={onReceipts}
           onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onReceipts(); } }}
           className={cn(shell, "cursor-pointer hover:brightness-[0.98] focus:outline-none focus:ring-2 focus:ring-primary")}
@@ -658,7 +737,7 @@ function Bubble({
 }
 
 function MessageBody({ instanceId, message: m, onView }: { instanceId: string; message: WaMessage; onView: () => void }) {
-  const text = m.text ? <span dir="auto" className="block whitespace-pre-wrap break-words text-sm leading-relaxed">{m.text}</span> : null;
+  const text = m.text ? <span dir="auto" className="block whitespace-pre-wrap break-words text-sm leading-relaxed"><WaText text={m.text} /></span> : null;
   const stop = (fn: () => void) => (e: { stopPropagation: () => void }) => { e.stopPropagation(); fn(); };
 
   switch (m.type) {
@@ -985,16 +1064,25 @@ function GroupInfoPanel({ instanceId, chat, onClose }: { instanceId: string; cha
 
 // ── Who received and read our group message ──────────────────────────────────
 
-function ReceiptsDialog({ instanceId, message: m, groupName, onClose }: { instanceId: string; message: WaMessage; groupName: string; onClose: () => void }) {
+function MessageInfoDialog({
+  instanceId, message: m, chatName, editBlock, onEdit, onClose,
+}: {
+  instanceId: string;
+  message: WaMessage;
+  chatName: string;
+  editBlock: string | null;
+  onEdit: () => void;
+  onClose: () => void;
+}) {
   const q = useQuery({
     queryKey: ["wa-receipts", instanceId, m.id],
     queryFn: () => getWaReceipts(instanceId, m.id).then((r) => r.data),
     refetchInterval: 5_000,
   });
   const list = q.data?.recipients ?? [];
-  const read = list.filter((r) => r.readAt).sort((a, b) => (a.readAt! < b.readAt! ? -1 : 1));
-  const delivered = list.filter((r) => !r.readAt && r.deliveredAt);
-  const pending = list.filter((r) => !r.readAt && !r.deliveredAt);
+  const read = list.filter((r) => r.read).sort((a, b) => ((a.readAt ?? "") < (b.readAt ?? "") ? -1 : 1));
+  const delivered = list.filter((r) => !r.read && r.delivered);
+  const pending = list.filter((r) => !r.read && !r.delivered);
   const preview = m.text ?? (m.type === "text" ? "" : `[${m.type === "document" ? m.media?.fileName ?? "File" : m.type}]`);
 
   const section = (title: string, icon: ReactNode, people: WaRecipient[], time: (r: WaRecipient) => string | null) =>
@@ -1023,12 +1111,45 @@ function ReceiptsDialog({ instanceId, message: m, groupName, onClose }: { instan
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="flex max-h-[88vh] max-w-[460px] flex-col">
         <DialogHeader>
-          <DialogTitle>Message info</DialogTitle>
-          <p dir="auto" className="text-[13px] text-muted-foreground">{groupName} · sent {fmtStamp(m.ts)}</p>
+          <div className="flex items-start gap-3 pr-7">
+            <div className="min-w-0 flex-1">
+              <DialogTitle>Message info</DialogTitle>
+              <p dir="auto" className="mt-1 text-[13px] text-muted-foreground">{chatName} · sent {fmtStamp(m.ts)}</p>
+            </div>
+            {editBlock ? (
+              // Grey and still focusable, so hovering or focusing it shows why
+              <span className="group relative inline-flex">
+                <button
+                  type="button"
+                  aria-disabled="true"
+                  aria-describedby="wa-edit-why"
+                  onClick={(e) => e.preventDefault()}
+                  className="flex h-9 cursor-not-allowed items-center gap-1.5 rounded-md border bg-slate-100 px-3 text-[13px] font-semibold text-slate-400"
+                >
+                  <Pencil className="h-3.5 w-3.5" /> Edit
+                </button>
+                <span
+                  id="wa-edit-why"
+                  role="tooltip"
+                  className="pointer-events-none absolute right-0 top-[calc(100%+6px)] z-10 hidden w-60 rounded-md bg-slate-900 px-2.5 py-2 text-left text-xs leading-snug text-white group-focus-within:block group-hover:block"
+                >
+                  {editBlock}
+                </span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={onEdit}
+                className="flex h-9 items-center gap-1.5 rounded-md border border-green-200 bg-green-50 px-3 text-[13px] font-semibold text-green-700 hover:bg-green-100"
+              >
+                <Pencil className="h-3.5 w-3.5" /> Edit
+              </button>
+            )}
+          </div>
         </DialogHeader>
         <div className="flex justify-end rounded-lg bg-slate-50 p-2.5">
           <div dir="auto" className="max-w-[90%] whitespace-pre-wrap break-words rounded-[10px] rounded-br-sm border border-green-200 bg-green-100 px-2.5 py-1.5 text-sm">
-            {preview}
+            <WaText text={preview} />
           </div>
         </div>
         {q.data && (
@@ -1040,15 +1161,15 @@ function ReceiptsDialog({ instanceId, message: m, groupName, onClose }: { instan
         )}
         <div className="-mx-1 overflow-y-auto px-1">
           {q.isLoading && <div className="flex justify-center p-6"><Loader2 className="h-5 w-5 animate-spin text-slate-400" /></div>}
-          {q.data && !q.data.membersKnown && (
+          {q.data && m.isGroup && !q.data.membersKnown && (
             <p className="pt-3 text-xs text-amber-800">The group's member list is available while the number is connected; showing receipts received so far.</p>
           )}
-          {section("READ BY", <CheckCheck className="h-4 w-4 text-blue-600" />, read, (r) => fmtStamp(r.readAt))}
-          {section("DELIVERED TO", <CheckCheck className="h-4 w-4 text-slate-500" />, delivered, (r) => fmtStamp(r.deliveredAt))}
+          {section(m.isGroup ? "READ BY" : "READ", <CheckCheck className="h-4 w-4 text-blue-600" />, read, (r) => fmtStamp(r.readAt))}
+          {section(m.isGroup ? "DELIVERED TO" : "DELIVERED", <CheckCheck className="h-4 w-4 text-slate-500" />, delivered, (r) => fmtStamp(r.deliveredAt))}
           {section("NOT DELIVERED YET", <Check className="h-4 w-4 text-slate-500" />, pending, () => null)}
           {q.data && (
             <p className="pt-3 text-[11px] text-slate-500">
-              People who turned off read receipts show as delivered even after reading, as on the phone.
+              {m.isGroup ? "People who turned off read receipts" : "If this person turned off read receipts, the message"} show{m.isGroup ? "" : "s"} as delivered even after reading, as on the phone.
             </p>
           )}
         </div>

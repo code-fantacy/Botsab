@@ -11,6 +11,7 @@ import {
   protocolAction,
   unwrap,
   waStatus,
+  editBlockReason,
 } from "../src/services/waWebFormat.js";
 
 test("describeWaContent: text and extended text", () => {
@@ -109,4 +110,14 @@ test("describeWaContent and protocolAction: real protobuf messages (fields on th
   assert.equal(protocolAction(text), null);
   const wrapped = proto.Message.fromObject({ ephemeralMessage: { message: { conversation: "e" } } });
   assert.equal(describeWaContent(wrapped)?.text, "e");
+});
+
+test("editBlockReason: own text messages for 15 minutes", () => {
+  const now = Date.parse("2026-12-04T12:00:00Z");
+  const at = (min: number) => new Date(now - min * 60_000);
+  assert.equal(editBlockReason({ fromMe: true, type: "text", ts: at(14) }, now), null);
+  assert.match(editBlockReason({ fromMe: true, type: "text", ts: at(16) }, now) ?? "", /15 minutes/);
+  assert.match(editBlockReason({ fromMe: true, type: "image", ts: at(1) }, now) ?? "", /Only text/);
+  assert.match(editBlockReason({ fromMe: true, type: "deleted", ts: at(1) }, now) ?? "", /deleted/);
+  assert.match(editBlockReason({ fromMe: false, type: "text", ts: at(1) }, now) ?? "", /your own/);
 });
