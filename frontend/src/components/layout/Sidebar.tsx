@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { LayoutDashboard, Smartphone, Key, Webhook, LogOut, BookOpen, Users, ShieldCheck, Phone, List, Megaphone, Bot, MessageSquareText } from "lucide-react";
+import { LayoutDashboard, Smartphone, Key, Webhook, LogOut, BookOpen, Users, ShieldCheck, Phone, List, Megaphone, Bot, MessageSquareText, MessagesSquare } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { logout } from "@/lib/api";
@@ -20,6 +20,7 @@ const BASE_LINKS = [
 const ADMIN_LINK = { to: "/admin", label: "Admin", icon: ShieldCheck };
 // Below Admin, for every user
 const CHAT_LOGS_LINK = { to: "/chat-logs", label: "Chat Logs", icon: MessageSquareText };
+const WHATSAPP_WEB_LINK = { to: "/whatsapp-web", label: "WhatsApp Web", icon: MessagesSquare };
 
 export function Sidebar() {
   const navigate = useNavigate();
@@ -35,7 +36,8 @@ export function Sidebar() {
   }, [role]);
 
   const isSuperadmin = role === "superadmin";
-  const links = isSuperadmin ? [...BASE_LINKS, ADMIN_LINK, CHAT_LOGS_LINK] : [...BASE_LINKS, CHAT_LOGS_LINK];
+  const links = isSuperadmin ? [...BASE_LINKS, ADMIN_LINK, CHAT_LOGS_LINK, WHATSAPP_WEB_LINK]
+    : [...BASE_LINKS, CHAT_LOGS_LINK, WHATSAPP_WEB_LINK];
 
   function handleLogout() {
     logout().catch(() => {}).finally(() => {

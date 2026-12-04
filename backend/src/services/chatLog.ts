@@ -45,6 +45,7 @@ const UI_PAGES: Record<string, string> = {
   campaigns: "Campaigns page",
   dashboard: "Dashboard",
   docs: "API Docs page",
+  "whatsapp-web": "WhatsApp Web page",
 };
 
 // POST /instances/:instanceId/messages/send and /instances/:instanceId/groups/:groupId/send
