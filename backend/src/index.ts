@@ -15,6 +15,8 @@ import { requireApiKey } from "./auth/middleware.js";
 import { startUploadsCleanup } from "./services/uploadsCleanup.js";
 import { chatLogMiddleware, startChatLogCleanup } from "./services/chatLog.js";
 import chatLogsRouter from "./routes/chatLogs.js";
+import waWebRouter from "./routes/waWeb.js";
+import { startWaWebCleanup } from "./services/waWeb.js";
 
 import authRouter from "./routes/auth.js";
 import keysRouter from "./routes/keys.js";
@@ -88,6 +90,7 @@ app.use("/group-lists", groupListsRouter);
 app.use("/admin", adminRouter);
 app.use("/media", mediaRouter);
 app.use("/chat-logs", chatLogsRouter);
+app.use("/wa-web", waWebRouter);
 
 app.get("/uploads/:filename", requireApiKey, (req, res) => {
   const filename = path.basename(req.params.filename);
@@ -149,6 +152,7 @@ app.listen(config.port, async () => {
   await restoreActiveSessions();
   startUploadsCleanup();
   startChatLogCleanup();
+  startWaWebCleanup();
   logger.info({ port: config.port }, "Botsab API running");
 });
 

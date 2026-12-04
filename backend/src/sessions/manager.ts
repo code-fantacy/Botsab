@@ -19,6 +19,7 @@ import { enrichMessage, normalizeJid } from "../services/incoming.js";
 import { messageBuffer, toContextMessage } from "../services/messageBuffer.js";
 import { webhookDispatcher } from "../webhooks/dispatcher.js";
 import { instrumentSocket, handleMessageUpdates, handleReceiptUpdates } from "../services/chatLog.js";
+import { attachWaWeb } from "../services/waWeb.js";
 import { resolveWaVersion } from "./waVersion.js";
 import { config } from "../config.js";
 import { logger } from "../utils/logger.js";
@@ -141,6 +142,8 @@ class SessionManager {
 
     // Chat Logs: record every message sent through this socket
     instrumentSocket(socket, instanceId, (jid) => this.getGroupMetadata(instanceId, jid));
+    // WhatsApp Web: store this phone's chats (never sends read receipts)
+    attachWaWeb(socket, instanceId, (jid) => this.getGroupMetadata(instanceId, jid));
 
     socket.ev.on("creds.update", saveCreds);
 
