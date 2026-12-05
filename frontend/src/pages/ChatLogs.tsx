@@ -545,7 +545,7 @@ export function ChatLogs() {
                 </div>
                 <SentBadge failed={l.status === "failed"} />
               </div>
-              <p dir="auto" className="mt-1.5 line-clamp-2 text-sm text-slate-700">
+              <p dir="auto" className="mt-1.5 line-clamp-2 text-start text-sm text-slate-700">
                 {preview(l) || <span className="text-muted-foreground">(no text)</span>}
               </p>
               <p className="mt-1.5 text-xs text-muted-foreground">
