@@ -121,6 +121,8 @@ function toDto(r: LogRow, preview: boolean) {
     deliveredCount: r.delivered_count,
     readCount: r.read_count,
     waMessageId: r.wa_message_id,
+    deletedAt: r.deleted_at ?? null,
+    deletedVia: r.deleted_via ?? null,
   };
 }
 
@@ -184,7 +186,7 @@ router.get("/export.csv", async (req: Request, res: Response) => {
   const stamp = (d: unknown) => (d ? fmt.format(new Date(d as string)) : "");
 
   const header = ["Date", "Time", "To", "Number / group ID", "Type", "Source", "Source detail", "Message", "Media",
-    "Sent", "Error", "Status", "Delivered at", "Read at", "Read by", "Group size"];
+    "Sent", "Error", "Status", "Delivered at", "Read at", "Read by", "Group size", "Deleted for everyone at"];
   const lines = [header.map(csvField).join(",")];
   for (const r of rows) {
     const [d, t] = stamp(r.sent_at).split(" ");
@@ -193,7 +195,7 @@ router.get("/export.csv", async (req: Request, res: Response) => {
       d, t, dto.toName ?? "", dto.toPhone ?? dto.toJid, TYPE_LABEL[dto.type] ?? dto.type,
       SOURCE_LABEL[dto.source] ?? dto.source, dto.sourceDetail ?? "", dto.content ?? "", dto.mediaName ?? "",
       dto.status === "failed" ? "No" : "Yes", dto.error ?? "", STATUS_LABEL[dto.status] ?? dto.status,
-      stamp(dto.deliveredAt), stamp(dto.readAt), dto.isGroup ? dto.readCount : "", dto.groupSize ?? "",
+      stamp(dto.deliveredAt), stamp(dto.readAt), dto.isGroup ? dto.readCount : "", dto.groupSize ?? "", stamp(dto.deletedAt),
     ].map(csvField).join(","));
   }
 

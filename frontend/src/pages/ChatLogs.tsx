@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Check, CheckCheck, ChevronLeft, ChevronRight, Download, FileText, Filter, MessageSquareText, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Ban, Check, CheckCheck, ChevronLeft, ChevronRight, Download, FileText, Filter, MessageSquareText, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/use-toast";
@@ -47,6 +47,17 @@ function recipientName(l: ChatLog): string {
 
 function sourceSub(l: ChatLog): string {
   return l.sourceDetail ?? "";
+}
+
+const DELETED_VIA: Record<string, string> = { "wa-web": "from the WhatsApp Web page", phone: "from the phone" };
+
+/** Grey badge for a message deleted for everyone; Chat Logs keeps its text. */
+function DeletedBadge() {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+      <Ban className="h-3 w-3" aria-hidden="true" /> Deleted for everyone
+    </span>
+  );
 }
 
 function preview(l: ChatLog): string {
@@ -259,6 +270,14 @@ function MessageDialog({ row, onClose }: { row: ChatLog; onClose: () => void }) 
           <DialogTitle>Message to {l.toName ?? recipientLine(l)}</DialogTitle>
           <p className="text-sm text-muted-foreground">{recipientLine(l)}</p>
         </DialogHeader>
+        {l.deletedAt && (
+          <div className="rounded-lg border border-slate-300 bg-slate-100 px-3 py-2.5 text-sm leading-snug text-slate-700">
+            <span className="inline-flex items-center gap-1.5 font-semibold"><Ban className="h-4 w-4" aria-hidden="true" /> Deleted for everyone</span>{" "}
+            on {fmtStamp(l.deletedAt)}{l.deletedVia ? `, ${DELETED_VIA[l.deletedVia] ?? l.deletedVia}` : ""}.
+            <br />
+            Below is the message as it was sent. {l.isGroup ? "The group members no longer see it." : `${l.toName ?? "The recipient"} no longer sees it.`}
+          </div>
+        )}
         <div className="flex justify-end rounded-lg bg-[#efeae2] p-4">
           <div className="max-w-[85%] rounded-lg bg-[#d9fdd3] px-2.5 pb-1.5 pt-2 shadow-sm">
             {l.type !== "text" && (
@@ -288,6 +307,9 @@ function MessageDialog({ row, onClose }: { row: ChatLog; onClose: () => void }) 
           <div><dt className="text-muted-foreground">Type</dt><dd>{TYPE_LABEL[l.type] ?? l.type}</dd></div>
           <div><dt className="text-muted-foreground">Source</dt><dd>{SOURCE_LABEL[l.source] ?? l.source}{l.sourceDetail ? ` · ${l.sourceDetail}` : ""}</dd></div>
           <div><dt className="text-muted-foreground">Instance</dt><dd className="font-mono">{l.instanceId}</dd></div>
+          {l.deletedAt && (
+            <div><dt className="text-muted-foreground">Deleted</dt><dd>For everyone · {fmtStamp(l.deletedAt)}</dd></div>
+          )}
           {l.waMessageId && (
             <div className="col-span-2"><dt className="text-muted-foreground">WhatsApp message ID</dt><dd className="font-mono text-xs">{l.waMessageId}</dd></div>
           )}
@@ -545,9 +567,10 @@ export function ChatLogs() {
                 </div>
                 <SentBadge failed={l.status === "failed"} />
               </div>
-              <p dir="auto" className="mt-1.5 line-clamp-2 text-start text-sm text-slate-700">
+              <p dir="auto" className={cn("mt-1.5 line-clamp-2 text-start text-sm text-slate-700", l.deletedAt && "text-slate-400 line-through")}>
                 {preview(l) || <span className="text-muted-foreground">(no text)</span>}
               </p>
+              {l.deletedAt && <div className="mt-1.5"><DeletedBadge /></div>}
               <p className="mt-1.5 text-xs text-muted-foreground">
                 {fmtDate(l.sentAt)} {fmtTime(l.sentAt)} · {TYPE_LABEL[l.type] ?? l.type} · {SOURCE_LABEL[l.source] ?? l.source}
                 {sourceSub(l) ? ` · ${sourceSub(l)}` : ""}
@@ -632,10 +655,14 @@ export function ChatLogs() {
                     type="button"
                     dir="auto"
                     onClick={() => setMessage(l)}
-                    className="block w-full truncate text-start hover:text-green-700 hover:underline"
+                    className={cn(
+                      "block w-full truncate text-start hover:text-green-700 hover:underline",
+                      l.deletedAt && "text-slate-400 line-through"
+                    )}
                   >
                     {preview(l) || <span className="text-muted-foreground">(no text)</span>}
                   </button>
+                  {l.deletedAt && <div className="mt-1"><DeletedBadge /></div>}
                 </td>
                 <td className="whitespace-nowrap px-3 py-2.5"><SentBadge failed={l.status === "failed"} /></td>
                 <td className="whitespace-nowrap px-1.5 py-1.5"><ReceiptCell log={l} onOpen={() => setReceipts(l)} /></td>

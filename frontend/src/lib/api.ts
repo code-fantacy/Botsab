@@ -159,6 +159,9 @@ export type ChatLog = {
   deliveredCount: number;
   readCount: number;
   waMessageId: string | null;
+  /** Deleted for everyone: when, and from where ("wa-web" page or "phone"). The text is kept. */
+  deletedAt: string | null;
+  deletedVia: "wa-web" | "phone" | null;
 };
 export type ChatLogFilters = {
   dateFrom?: string;
@@ -239,6 +242,8 @@ export const getWaReceipts = (instanceId: string, messageId: string) =>
   api.get<{ membersKnown: boolean; recipients: WaRecipient[] }>(`/wa-web/${encodeURIComponent(instanceId)}/messages/${messageId}/receipts`);
 export const editWaMessage = (instanceId: string, messageId: string, text: string) =>
   api.post<{ ok: boolean }>(`/wa-web/${encodeURIComponent(instanceId)}/messages/${messageId}/edit`, { text });
+export const deleteWaMessage = (instanceId: string, messageId: string, scope: "everyone" | "me") =>
+  api.post<{ ok: boolean; phoneSynced?: boolean }>(`/wa-web/${encodeURIComponent(instanceId)}/messages/${messageId}/delete`, { scope });
 export const getWaMedia = (instanceId: string, messageId: string) =>
   api.get<Blob>(`/wa-web/${encodeURIComponent(instanceId)}/messages/${messageId}/media`, { responseType: "blob" });
 
