@@ -248,3 +248,21 @@ export function editBlockReason(m: { fromMe: boolean; type: string; ts: Date | s
   }
   return null;
 }
+
+/** WhatsApp accepts "delete for everyone" for about 2 days; Botsab stays on the safe side of it. */
+export const DELETE_FOR_EVERYONE_MS = 48 * 60 * 60 * 1000;
+
+/** Why our message cannot be deleted at all, or null when it can (at least for us). */
+export function deleteBlockReason(m: { fromMe: boolean; type: string }): string | null {
+  if (!m.fromMe) return "Only your own messages can be deleted.";
+  if (m.type === "deleted") return "This message was already deleted for everyone.";
+  return null;
+}
+
+/** Why our message cannot be deleted for everyone, or null when it can. */
+export function everyoneBlockReason(m: { ts: Date | string }, now = Date.now()): string | null {
+  if (now - new Date(m.ts).getTime() > DELETE_FOR_EVERYONE_MS) {
+    return "WhatsApp allows deleting for everyone for about 2 days after sending. This message is older, so you can only delete it for yourself.";
+  }
+  return null;
+}

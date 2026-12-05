@@ -12,6 +12,8 @@ import {
   unwrap,
   waStatus,
   editBlockReason,
+  deleteBlockReason,
+  everyoneBlockReason,
 } from "../src/services/waWebFormat.js";
 
 test("describeWaContent: text and extended text", () => {
@@ -120,4 +122,20 @@ test("editBlockReason: own text messages for 15 minutes", () => {
   assert.match(editBlockReason({ fromMe: true, type: "image", ts: at(1) }, now) ?? "", /Only text/);
   assert.match(editBlockReason({ fromMe: true, type: "deleted", ts: at(1) }, now) ?? "", /deleted/);
   assert.match(editBlockReason({ fromMe: false, type: "text", ts: at(1) }, now) ?? "", /your own/);
+});
+
+test("deleteBlockReason: only our own messages that are still there", () => {
+  assert.equal(deleteBlockReason({ fromMe: true, type: "text" }), null);
+  assert.equal(deleteBlockReason({ fromMe: true, type: "image" }), null);
+  assert.match(deleteBlockReason({ fromMe: true, type: "deleted" }) ?? "", /already deleted/);
+  assert.match(deleteBlockReason({ fromMe: false, type: "text" }) ?? "", /your own/);
+});
+
+test("everyoneBlockReason: about 2 days", () => {
+  const now = Date.parse("2026-12-05T12:00:00Z");
+  const at = (h: number) => new Date(now - h * 3_600_000);
+  assert.equal(everyoneBlockReason({ ts: at(1) }, now), null);
+  assert.equal(everyoneBlockReason({ ts: at(47.9) }, now), null);
+  assert.match(everyoneBlockReason({ ts: at(48.1) }, now) ?? "", /about 2 days/);
+  assert.match(everyoneBlockReason({ ts: at(96).toISOString() }, now) ?? "", /only delete it for yourself/);
 });

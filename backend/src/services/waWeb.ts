@@ -106,6 +106,15 @@ export async function storeMessage(instanceId: string, msg: WAMessage, countUnre
     await db("wa_messages")
       .where({ instance_id: instanceId, wa_id: action.id })
       .update({ msg_type: "deleted", text: null, media: null, thumb: null, raw: null });
+    // Our own message deleted for everyone (from the phone, or the echo of a delete from the WhatsApp Web page,
+    // which marked it first): Chat Logs keeps the text and shows it as deleted
+    if (key.fromMe) {
+      await db("chat_logs")
+        .where({ instance_id: instanceId, wa_message_id: action.id })
+        .whereNull("deleted_at")
+        .update({ deleted_at: toDate(msg.messageTimestamp) ?? new Date(), deleted_via: "phone" })
+        .catch(() => {});
+    }
     return;
   }
   if (action?.kind === "edit") {

@@ -7,7 +7,8 @@ import { db } from "../db/index.js";
 import { sessionManager } from "../sessions/manager.js";
 import { escapeLike, phoneFromJid } from "../services/chatLogFormat.js";
 import { enqueueStore, selfJids } from "../services/waWeb.js";
-import { downloadName, editBlockReason, previewText, type WaMedia } from "../services/waWebFormat.js";
+import { deleteBlockReason, downloadName, editBlockReason, everyoneBlockReason, previewText, type WaMedia } from "../services/waWebFormat.js";
+import { logger } from "../utils/logger.js";
 
 // WhatsApp Web: the chats of a paired phone, for the web UI. Every signed-in
 // user sees every instance's chats (an explicit product decision, as in Chat
@@ -77,7 +78,7 @@ router.get("/:instanceId/chats", async (req: Request, res: Response) => {
     .joinRaw(
       `left join lateral (
          select m.from_me, m.msg_type, m.text, m.media, m.status, m.sender_name, m.sender_jid, m.ts
-         from wa_messages m where m.instance_id = c.instance_id and m.chat_jid = c.jid
+         from wa_messages m where m.instance_id = c.instance_id and m.chat_jid = c.jid and m.hidden_at is null
          order by m.ts desc, m.created_at desc limit 1
        ) last on true`
     )
@@ -101,7 +102,7 @@ router.get("/:instanceId/chats", async (req: Request, res: Response) => {
       if (digits.length >= 3) w.orWhere("c.jid", "like", `%${digits}%`);
       w.orWhereExists(
         db("wa_messages as s")
-          .whereRaw("s.instance_id = c.instance_id and s.chat_jid = c.jid")
+          .whereRaw("s.instance_id = c.instance_id and s.chat_jid = c.jid and s.hidden_at is null")
           .where("s.text", "ilike", p)
       );
     });
@@ -188,6 +189,7 @@ router.get("/:instanceId/chats/:jid/messages", async (req: Request, res: Respons
 
   const query = db("wa_messages")
     .where({ instance_id: instanceId, chat_jid: jid })
+    .whereNull("hidden_at")
     .orderBy([{ column: "ts", order: "desc" }, { column: "created_at", order: "desc" }])
     .limit(q.limit + 1)
     .select(MESSAGE_COLUMNS);
@@ -382,6 +384,61 @@ router.post("/:instanceId/messages/:id/edit", async (req: Request, res: Response
   // Chat Logs shows the message as it now reads
   await db("chat_logs").where({ instance_id: instanceId, wa_message_id: msg.wa_id }).update({ content: text }).catch(() => {});
   res.json({ ok: true });
+});
+
+/**
+ * Deletes our message.
+ * everyone: WhatsApp replaces it with "This message was deleted" on both sides. Chat Logs keeps the text, marked deleted.
+ * me: gone from Botsab and, through WhatsApp's sync, from the phone; the other side still has it. Chat Logs is unchanged.
+ */
+router.post("/:instanceId/messages/:id/delete", async (req: Request, res: Response) => {
+  const instanceId = await instanceOr404(req, res);
+  if (!instanceId) return;
+  const id = z.string().uuid().safeParse(req.params.id);
+  if (!id.success) return res.status(404).json({ error: "Not found" });
+  const { scope } = z.object({ scope: z.enum(["everyone", "me"]) }).parse(req.body);
+
+  const msg = await db("wa_messages")
+    .where({ id: id.data, instance_id: instanceId })
+    .whereNull("hidden_at")
+    .first("id", "wa_id", "chat_jid", "from_me", "msg_type", "ts");
+  if (!msg) return res.status(404).json({ error: "Not found" });
+  const reason =
+    deleteBlockReason({ fromMe: !!msg.from_me, type: msg.msg_type as string }) ??
+    (scope === "everyone" ? everyoneBlockReason({ ts: msg.ts as Date }) : null);
+  if (reason) return res.status(409).json({ error: reason });
+
+  const meta = sessionManager.getSession(instanceId);
+  if (!meta || meta.status !== "connected") return res.status(409).json({ error: "This WhatsApp number is not connected" });
+  const chatJid = msg.chat_jid as string;
+  const waId = msg.wa_id as string;
+  const key = { remoteJid: chatJid, id: waId, fromMe: true };
+
+  if (scope === "everyone") {
+    // Mark Chat Logs before sending: WhatsApp echoes the deletion back, and the echo alone would read as "from the phone"
+    const logs = db("chat_logs").where({ instance_id: instanceId, wa_message_id: waId });
+    const marked = await logs.clone().whereNull("deleted_at").update({ deleted_at: db.fn.now(), deleted_via: "wa-web" }).catch(() => 0);
+    try {
+      await meta.socket.sendMessage(chatJid, { delete: key });
+    } catch (err) {
+      if (marked) await logs.clone().where({ deleted_via: "wa-web" }).update({ deleted_at: null, deleted_via: null }).catch(() => {});
+      return res.status(502).json({ error: err instanceof Error ? err.message : "Delete failed" });
+    }
+    await db("wa_messages").where({ id: msg.id }).update({ msg_type: "deleted", text: null, media: null, thumb: null, raw: null });
+    return res.json({ ok: true });
+  }
+
+  // For me: WhatsApp's app-state sync removes it from the phone too. If that sync fails it is still hidden here.
+  let phoneSynced = true;
+  try {
+    const timestamp = Math.floor(new Date(msg.ts as Date).getTime() / 1000);
+    await meta.socket.chatModify({ deleteForMe: { deleteMedia: false, key, timestamp } }, chatJid);
+  } catch (err) {
+    phoneSynced = false;
+    logger.warn({ err, instanceId, waId }, "Delete for me: WhatsApp sync failed; hidden in Botsab only");
+  }
+  await db("wa_messages").where({ id: msg.id }).update({ hidden_at: db.fn.now() });
+  res.json({ ok: true, phoneSynced });
 });
 
 // ── Media ────────────────────────────────────────────────────────────────────

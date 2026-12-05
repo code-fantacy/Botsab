@@ -3,12 +3,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check, CheckCheck, Clock, Download, FileText, Image as ImageIcon, Info, Loader2, MapPin, MessagesSquare,
   Mic, Pause, Play, Search, SendHorizontal, Sticker, UserRound, Users, Video, X, BarChart3, Contact, Pencil,
+  Trash2, Ban,
 } from "lucide-react";
 import { WaText } from "@/lib/waFormat";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import {
+  deleteWaMessage,
   editWaMessage,
   getWaGroupInfo,
   getWaMedia,
@@ -113,6 +115,20 @@ function editBlockReason(m: WaMessage, connected: boolean): string | null {
   return null;
 }
 
+// Deleting our messages (the server checks too)
+const DELETE_FOR_EVERYONE_MS = 48 * 60 * 60 * 1000;
+function deleteBlockReason(m: WaMessage, connected: boolean): string | null {
+  if (m.type === "deleted") return "This message was already deleted for everyone.";
+  if (!connected) return "The number is not connected, so the message cannot be deleted now. It works again once the number reconnects.";
+  return null;
+}
+function everyoneBlockReason(m: WaMessage): string | null {
+  if (Date.now() - new Date(m.ts).getTime() > DELETE_FOR_EVERYONE_MS) {
+    return "WhatsApp allows deleting for everyone for about 2 days after sending. This message is older, so you can only delete it for yourself.";
+  }
+  return null;
+}
+
 // Media files fetched once per page visit
 const mediaCache = new Map<string, Promise<string>>();
 function mediaUrl(instanceId: string, messageId: string): Promise<string> {
@@ -183,6 +199,9 @@ export function WhatsAppWeb() {
   const [infoOpen, setInfoOpen] = useState(false);
   const [receiptsFor, setReceiptsFor] = useState<WaMessage | null>(null);
   const [editing, setEditing] = useState<WaMessage | null>(null);
+  const [deleting, setDeleting] = useState<WaMessage | null>(null);
+  // Deleted here before the next reload: "me" hides the message, "everyone" shows it as deleted
+  const [removed, setRemoved] = useState<Map<string, "me" | "everyone">>(new Map());
   const [viewer, setViewer] = useState<WaMessage | null>(null);
 
   // Default to the remembered instance, else the first connected one
@@ -341,6 +360,7 @@ export function WhatsAppWeb() {
                 editing={editing}
                 onEditDone={() => setEditing(null)}
                 onView={setViewer}
+                removed={removed}
               />
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-muted-foreground">
@@ -363,7 +383,23 @@ export function WhatsAppWeb() {
           chatName={current ? chatTitle(current) : ""}
           editBlock={editBlockReason(receiptsFor, connected)}
           onEdit={() => { setEditing(receiptsFor); setReceiptsFor(null); }}
+          deleteBlock={deleteBlockReason(receiptsFor, connected)}
+          onDelete={() => { setDeleting(receiptsFor); setReceiptsFor(null); }}
           onClose={() => setReceiptsFor(null)}
+        />
+      )}
+      {instanceId && deleting && (
+        <DeleteMessageDialog
+          instanceId={instanceId}
+          message={deleting}
+          chatName={current ? chatTitle(current) : ""}
+          onDeleted={(scope) => {
+            setRemoved((prev) => new Map(prev).set(deleting.id, scope));
+            if (editing?.id === deleting.id) setEditing(null);
+            void qc.invalidateQueries({ queryKey: ["wa-messages", instanceId] });
+            void qc.invalidateQueries({ queryKey: ["wa-chats", instanceId] });
+          }}
+          onClose={() => setDeleting(null)}
         />
       )}
       {instanceId && viewer && (
@@ -398,8 +434,14 @@ function ChatRow({ chat, active, onOpen }: { chat: WaChat; active: boolean; onOp
             {last?.fromMe && <Ticks status={last.status} className="shrink-0" />}
             {last && TYPE_ICON[last.type]}
             <span className="truncate">
-              {last && (last.fromMe ? "You: " : last.sender ? `${last.sender.split(" ")[0]}: ` : "")}
-              {last && <WaText text={last.preview} />}
+              {last && last.type === "deleted" ? (
+                <span className="italic">{last.fromMe ? "You deleted this message" : "This message was deleted"}</span>
+              ) : (
+                <>
+                  {last && (last.fromMe ? "You: " : last.sender ? `${last.sender.split(" ")[0]}: ` : "")}
+                  {last && <WaText text={last.preview} />}
+                </>
+              )}
             </span>
           </span>
           {chat.unread > 0 && (
@@ -418,7 +460,7 @@ function ChatRow({ chat, active, onOpen }: { chat: WaChat; active: boolean; onOp
 type Pending = { tempId: string; text: string; ts: string; failed?: boolean };
 
 function Conversation({
-  instanceId, chat, connected, onBack, onOpenInfo, onReceipts, onView, editing, onEditDone,
+  instanceId, chat, connected, onBack, onOpenInfo, onReceipts, onView, editing, onEditDone, removed,
 }: {
   instanceId: string;
   chat: WaChat;
@@ -429,6 +471,7 @@ function Conversation({
   editing: WaMessage | null;
   onEditDone: () => void;
   onView: (m: WaMessage) => void;
+  removed: Map<string, "me" | "everyone">;
 }) {
   const qc = useQueryClient();
   const latest = useQuery({
@@ -466,10 +509,12 @@ function Conversation({
     for (const m of [...older, ...(latest.data?.messages ?? [])]) {
       if (seen.has(m.id)) continue;
       seen.add(m.id);
-      all.push(m);
+      const gone = removed.get(m.id);
+      if (gone === "me") continue;
+      all.push(gone === "everyone" ? { ...m, type: "deleted", text: null, media: null, thumb: null, hasFile: false } : m);
     }
     return all;
-  }, [older, latest.data]);
+  }, [older, latest.data, removed]);
   const hasMore = olderHasMore ?? latest.data?.hasMore ?? false;
 
   async function loadOlder() {
@@ -562,7 +607,7 @@ function Conversation({
         instanceId={instanceId}
         message={m}
         showSender={chat.isGroup && !m.fromMe && who !== prevSender}
-        onReceipts={m.fromMe ? () => onReceipts(m) : undefined}
+        onReceipts={m.fromMe && m.type !== "deleted" ? () => onReceipts(m) : undefined}
         onView={() => onView(m)}
       />
     );
@@ -742,7 +787,12 @@ function MessageBody({ instanceId, message: m, onView }: { instanceId: string; m
 
   switch (m.type) {
     case "deleted":
-      return <span className="block text-sm italic text-slate-500">This message was deleted</span>;
+      return (
+        <span className="flex items-center gap-1.5 text-sm italic text-slate-500">
+          <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          {m.fromMe ? "You deleted this message" : "This message was deleted"}
+        </span>
+      );
     case "image":
     case "video":
       return (
@@ -1065,13 +1115,15 @@ function GroupInfoPanel({ instanceId, chat, onClose }: { instanceId: string; cha
 // ── Who received and read our group message ──────────────────────────────────
 
 function MessageInfoDialog({
-  instanceId, message: m, chatName, editBlock, onEdit, onClose,
+  instanceId, message: m, chatName, editBlock, onEdit, deleteBlock, onDelete, onClose,
 }: {
   instanceId: string;
   message: WaMessage;
   chatName: string;
   editBlock: string | null;
   onEdit: () => void;
+  deleteBlock: string | null;
+  onDelete: () => void;
   onClose: () => void;
 }) {
   const q = useQuery({
@@ -1111,41 +1163,13 @@ function MessageInfoDialog({
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="flex max-h-[88vh] max-w-[460px] flex-col">
         <DialogHeader>
-          <div className="flex items-start gap-3 pr-7">
+          <div className="flex flex-wrap items-start gap-2 pr-7">
             <div className="min-w-0 flex-1">
               <DialogTitle>Message info</DialogTitle>
               <p dir="auto" className="mt-1 text-[13px] text-muted-foreground">{chatName} · sent {fmtStamp(m.ts)}</p>
             </div>
-            {editBlock ? (
-              // Grey; the reason shows on mouse hover only (the dialog focuses this button when it opens,
-              // so a focus-triggered tooltip would pop up at once). Screen readers get it via aria-describedby.
-              <span className="group relative inline-flex">
-                <button
-                  type="button"
-                  aria-disabled="true"
-                  aria-describedby="wa-edit-why"
-                  onClick={(e) => e.preventDefault()}
-                  className="flex h-9 cursor-not-allowed items-center gap-1.5 rounded-md border bg-slate-100 px-3 text-[13px] font-semibold text-slate-400"
-                >
-                  <Pencil className="h-3.5 w-3.5" /> Edit
-                </button>
-                <span
-                  id="wa-edit-why"
-                  role="tooltip"
-                  className="pointer-events-none absolute right-0 top-[calc(100%+6px)] z-10 hidden w-60 rounded-md bg-slate-900 px-2.5 py-2 text-left text-xs leading-snug text-white group-hover:block"
-                >
-                  {editBlock}
-                </span>
-              </span>
-            ) : (
-              <button
-                type="button"
-                onClick={onEdit}
-                className="flex h-9 items-center gap-1.5 rounded-md border border-green-200 bg-green-50 px-3 text-[13px] font-semibold text-green-700 hover:bg-green-100"
-              >
-                <Pencil className="h-3.5 w-3.5" /> Edit
-              </button>
-            )}
+            <ActionButton label="Edit" icon={<Pencil className="h-3.5 w-3.5" />} tone="green" block={editBlock} onClick={onEdit} />
+            <ActionButton label="Delete" icon={<Trash2 className="h-3.5 w-3.5" />} tone="red" block={deleteBlock} onClick={onDelete} />
           </div>
         </DialogHeader>
         <div className="flex justify-end rounded-lg bg-slate-50 p-2.5">
@@ -1173,6 +1197,143 @@ function MessageInfoDialog({
               {m.isGroup ? "People who turned off read receipts" : "If this person turned off read receipts, the message"} show{m.isGroup ? "" : "s"} as delivered even after reading, as on the phone.
             </p>
           )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * A dialog action. When blocked it is grey, and the reason shows on mouse hover only (a dialog focuses its
+ * first button when it opens, so a focus-triggered tooltip would pop up at once). Screen readers get the
+ * reason through aria-describedby.
+ */
+function ActionButton({ label, icon, tone, block, onClick, full = false }: {
+  label: string;
+  icon?: ReactNode;
+  tone: "green" | "red";
+  block: string | null;
+  onClick: () => void;
+  full?: boolean;
+}) {
+  const id = `why-${label.toLowerCase().replace(/\W+/g, "-")}`;
+  const size = full ? "h-11 w-full justify-center text-sm" : "h-9 px-3 text-[13px]";
+  if (block) {
+    return (
+      <span className={cn("group relative", full ? "flex w-full" : "inline-flex")}>
+        <button
+          type="button"
+          aria-disabled="true"
+          aria-describedby={id}
+          onClick={(e) => e.preventDefault()}
+          className={cn("flex cursor-not-allowed items-center gap-1.5 rounded-md border bg-slate-100 font-semibold text-slate-400", size)}
+        >
+          {icon} {label}
+        </button>
+        <span
+          id={id}
+          role="tooltip"
+          className={cn(
+            "pointer-events-none absolute z-10 hidden rounded-md bg-slate-900 px-2.5 py-2 text-left text-xs font-normal leading-snug text-white group-hover:block",
+            full ? "bottom-[calc(100%+6px)] left-0 w-full" : "right-0 top-[calc(100%+6px)] w-60"
+          )}
+        >
+          {block}
+        </span>
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "flex items-center gap-1.5 rounded-md border font-semibold",
+        size,
+        tone === "green"
+          ? "border-green-200 bg-green-50 text-green-700 hover:bg-green-100"
+          : full
+            ? "border-red-200 bg-white text-red-700 hover:bg-red-50"
+            : "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+      )}
+    >
+      {icon} {label}
+    </button>
+  );
+}
+
+// ── Delete for me / for everyone ─────────────────────────────────────────────
+
+function DeleteMessageDialog({ instanceId, message: m, chatName, onDeleted, onClose }: {
+  instanceId: string;
+  message: WaMessage;
+  chatName: string;
+  onDeleted: (scope: "me" | "everyone") => void;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState<"me" | "everyone" | null>(null);
+  const everyoneBlock = everyoneBlockReason(m);
+  const preview = m.text ?? `[${m.type === "document" ? m.media?.fileName ?? "File" : m.type}]`;
+  const who = chatName || "the other side";
+
+  async function run(scope: "me" | "everyone") {
+    setBusy(scope);
+    try {
+      const { data } = await deleteWaMessage(instanceId, m.id, scope);
+      onDeleted(scope);
+      onClose();
+      if (scope === "everyone") toast({ title: "Deleted for everyone", description: "Chat Logs keeps the original text, marked as deleted." });
+      else if (data.phoneSynced === false) {
+        toast({ title: "Deleted here only", description: "WhatsApp did not confirm the deletion on the phone, so the message may still be there." });
+      } else toast({ title: "Deleted for you", description: `Removed here and on the phone. ${who} still sees it.` });
+    } catch (err) {
+      setBusy(null);
+      toast({ title: "Message not deleted", description: apiError(err, "Delete failed"), variant: "destructive" });
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
+      <DialogContent className="max-w-[400px]">
+        <DialogHeader>
+          <DialogTitle>Delete message?</DialogTitle>
+        </DialogHeader>
+        <div className="flex justify-end rounded-lg bg-slate-50 p-2.5">
+          <div dir="auto" className="max-w-[90%] whitespace-pre-wrap break-words rounded-[10px] rounded-br-sm border border-green-200 bg-green-100 px-2.5 py-1.5 text-sm">
+            <WaText text={preview} />
+          </div>
+        </div>
+        <div className="mt-1 flex flex-col gap-2">
+          <ActionButton
+            full
+            tone="red"
+            label={busy === "everyone" ? "Deleting…" : "Delete for everyone"}
+            icon={busy === "everyone" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+            block={everyoneBlock}
+            onClick={() => { if (!busy) void run("everyone"); }}
+          />
+          <p className="px-1 text-xs leading-snug text-slate-500">
+            {everyoneBlock
+              ? "Not available for this message: hover the button for the reason."
+              : `Removed for ${who} too. Everyone sees "This message was deleted" in its place.`}
+          </p>
+          <ActionButton
+            full
+            tone="red"
+            label={busy === "me" ? "Deleting…" : "Delete for me"}
+            icon={busy === "me" ? <Loader2 className="h-4 w-4 animate-spin" /> : undefined}
+            block={null}
+            onClick={() => { if (!busy) void run("me"); }}
+          />
+          <p className="px-1 text-xs leading-snug text-slate-500">Removed from this number only: here and on the phone. {who} still sees it.</p>
+          <button
+            type="button"
+            disabled={!!busy}
+            onClick={onClose}
+            className="h-11 w-full rounded-md border bg-white text-sm font-semibold hover:bg-slate-50 disabled:opacity-50"
+          >
+            Cancel
+          </button>
         </div>
       </DialogContent>
     </Dialog>
