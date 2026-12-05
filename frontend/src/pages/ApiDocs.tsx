@@ -495,7 +495,7 @@ export function ApiDocs() {
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
-        <h1 className="text-3xl font-bold flex items-center gap-2">
+        <h1 className="text-2xl font-bold md:text-3xl flex items-center gap-2">
           <BookOpen className="h-7 w-7" /> API Reference
         </h1>
         <p className="text-muted-foreground mt-1">All endpoints pre-filled with your credentials. Copy and run.</p>

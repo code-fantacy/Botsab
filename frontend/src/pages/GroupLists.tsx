@@ -164,7 +164,7 @@ export function GroupLists() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold">Group Lists</h1>
+        <h1 className="text-2xl font-bold md:text-3xl">Group Lists</h1>
         <p className="text-muted-foreground">Manage lists of WhatsApp groups for bulk messaging</p>
       </div>
 

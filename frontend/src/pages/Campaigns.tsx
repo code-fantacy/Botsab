@@ -266,7 +266,7 @@ export function Campaigns() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold">Bulk Campaigns</h1>
+        <h1 className="text-2xl font-bold md:text-3xl">Bulk Campaigns</h1>
         <p className="text-muted-foreground">Send messages to contact or group lists with anti-blocking controls</p>
       </div>
 

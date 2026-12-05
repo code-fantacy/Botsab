@@ -86,7 +86,7 @@ export function Admin() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold flex items-center gap-2">
+        <h1 className="text-2xl font-bold md:text-3xl flex items-center gap-2">
           <ShieldCheck className="h-7 w-7" /> Admin
         </h1>
         <p className="text-muted-foreground">Manage subscriptions, approvals, and user access</p>
@@ -170,7 +170,7 @@ export function Admin() {
         <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3">
           Active Users ({activeUsers.length})
         </h2>
-        <div className="rounded-lg border overflow-hidden">
+        <div className="rounded-lg border overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted/50">
               <tr>

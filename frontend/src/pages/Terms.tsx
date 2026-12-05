@@ -35,7 +35,7 @@ export function Terms() {
       <main className="mx-auto max-w-4xl px-4 py-12">
         <div className="space-y-8">
           <div>
-            <h1 className="text-3xl font-bold mb-2">Terms of Use</h1>
+            <h1 className="text-2xl font-bold md:text-3xl mb-2">Terms of Use</h1>
             <p className="text-sm text-muted-foreground">Last updated: {LAST_UPDATED}</p>
           </div>
 

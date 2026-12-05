@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { LayoutDashboard, Smartphone, Key, Webhook, LogOut, BookOpen, Users, ShieldCheck, Phone, List, Megaphone, Bot, MessageSquareText, MessagesSquare } from "lucide-react";
+import { LayoutDashboard, Smartphone, Key, Webhook, LogOut, BookOpen, Users, ShieldCheck, Phone, List, Megaphone, Bot, MessageSquareText, MessagesSquare, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { logout } from "@/lib/api";
@@ -22,7 +22,8 @@ const ADMIN_LINK = { to: "/admin", label: "Admin", icon: ShieldCheck };
 const CHAT_LOGS_LINK = { to: "/chat-logs", label: "Chat Logs", icon: MessageSquareText };
 const WHATSAPP_WEB_LINK = { to: "/whatsapp-web", label: "WhatsApp Web", icon: MessagesSquare };
 
-export function Sidebar() {
+/** The side menu: always shown on wide screens, a drawer on phones (with onClose). */
+export function Sidebar({ className, onClose }: { className?: string; onClose?: () => void }) {
   const navigate = useNavigate();
   const [role, setRole] = useState(localStorage.getItem("role") ?? "user");
 
@@ -52,12 +53,22 @@ export function Sidebar() {
   }
 
   return (
-    <aside className="flex h-screen w-56 flex-col border-r bg-card">
+    <aside className={cn("flex h-full w-56 shrink-0 flex-col border-r bg-card", className)}>
       <div className="flex h-14 items-center border-b px-6 gap-2">
         <Bot className="h-5 w-5 text-primary" />
         <span className="text-lg font-bold">Botsab</span>
+        {onClose && (
+          <button
+            type="button"
+            aria-label="Close menu"
+            onClick={onClose}
+            className="-mr-4 ml-auto flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-accent"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        )}
       </div>
-      <nav className="flex-1 space-y-1 p-3">
+      <nav className="flex-1 space-y-1 overflow-y-auto p-3">
         {links.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
@@ -65,7 +76,7 @@ export function Sidebar() {
             end={to === "/dashboard"}
             className={({ isActive }) =>
               cn(
-                "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors max-md:min-h-11 max-md:text-[15px]",
                 isActive
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
@@ -78,7 +89,7 @@ export function Sidebar() {
         ))}
       </nav>
       <div className="border-t p-3">
-        <Button variant="ghost" size="sm" className="w-full justify-start gap-3 text-muted-foreground" onClick={handleLogout}>
+        <Button variant="ghost" size="sm" className="w-full justify-start gap-3 text-muted-foreground max-md:h-11" onClick={handleLogout}>
           <LogOut className="h-4 w-4" />
           Log out
         </Button>
