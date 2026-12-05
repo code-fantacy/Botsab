@@ -431,7 +431,7 @@ function ChatRow({ chat, active, onOpen }: { chat: WaChat; active: boolean; onOp
         </span>
         <span className="flex items-center justify-between gap-2">
           <span dir="auto" className="flex min-w-0 items-center gap-1 text-[13px] text-slate-500">
-            {last?.fromMe && <Ticks status={last.status} className="shrink-0" />}
+            {last?.fromMe && last.type !== "deleted" && <Ticks status={last.status} className="shrink-0" />}
             {last && TYPE_ICON[last.type]}
             <span className="truncate">
               {last && last.type === "deleted" ? (
@@ -740,7 +740,7 @@ function Bubble({
     <span className={cn("flex items-center justify-end gap-1 text-[11px]", m.fromMe ? "text-lime-900/80" : "text-slate-500")}>
       {m.edited && <span>edited</span>}
       {fmtTime(m.ts)}
-      {m.fromMe && <Ticks status={m.status} />}
+      {m.fromMe && m.type !== "deleted" && <Ticks status={m.status} />}
     </span>
   );
   const body = (
