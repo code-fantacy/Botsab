@@ -144,7 +144,7 @@ export function Instances() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold">Instances</h1>
+        <h1 className="text-2xl font-bold md:text-3xl">Instances</h1>
         <p className="text-muted-foreground">Manage your WhatsApp connections</p>
       </div>
 
@@ -192,7 +192,7 @@ export function Instances() {
                 <CardContent className="space-y-2">
                   <p className="text-xs text-muted-foreground font-mono truncate">{inst.id}</p>
                   {inst.status === "connected" && inst.phoneWatch && <PhoneWatchLines watch={inst.phoneWatch} part="seen" />}
-                  <div className="flex flex-wrap gap-2 pt-1">
+                  <div className="flex flex-wrap gap-2 pt-1 max-md:[&_button]:h-11 max-md:[&_button]:px-4">
                     {inst.status === "disconnected" && (
                       <Button size="sm" onClick={() => handleConnect(inst)}>
                         <QrCode className="h-3.5 w-3.5" /> Connect
@@ -218,6 +218,7 @@ export function Instances() {
                     )}
                     <Button size="sm" variant="outline" title="Proxy settings" onClick={() => setProxyTarget(inst)}>
                       <Settings2 className="h-3.5 w-3.5" />
+                      <span className="md:hidden">Proxy</span>
                     </Button>
                     <span className="group relative inline-flex">
                       <Button
@@ -228,16 +229,18 @@ export function Instances() {
                         onClick={() => setAlertTarget(inst)}
                       >
                         <Bell className="h-3.5 w-3.5" />
+                        <span className="md:hidden">Alerts</span>
                       </Button>
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-xs text-white group-hover:block"
+                        className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-xs text-white md:group-hover:block"
                       >
                         Phone offline alert settings
                       </span>
                     </span>
                     <Button size="sm" variant="destructive" onClick={() => handleDelete(inst.id)}>
                       <Trash2 className="h-3.5 w-3.5" />
+                      <span className="md:hidden">Delete</span>
                     </Button>
                   </div>
                   {inst.proxyUrl && (

@@ -20,7 +20,7 @@ export function Dashboard() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold">Dashboard</h1>
+        <h1 className="text-2xl font-bold md:text-3xl">Dashboard</h1>
         <p className="text-muted-foreground">Overview of your WhatsApp instances</p>
       </div>
 
@@ -63,7 +63,7 @@ function StatCard({ title, value, icon, valueClass = "" }: { title: string; valu
         {icon}
       </CardHeader>
       <CardContent>
-        <p className={`text-3xl font-bold ${valueClass}`}>{value}</p>
+        <p className={`text-2xl font-bold md:text-3xl ${valueClass}`}>{value}</p>
       </CardContent>
     </Card>
   );

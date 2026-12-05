@@ -244,7 +244,7 @@ export function WhatsAppWeb() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">WhatsApp Web</h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="hidden text-sm text-muted-foreground sm:block">
             Visible to all Botsab users · Reading here never sends blue ticks
           </p>
         </div>
@@ -280,7 +280,7 @@ export function WhatsAppWeb() {
       {instances.data && instances.data.length === 0 ? (
         <div className="rounded-lg border p-10 text-center text-muted-foreground">No WhatsApp instances yet. Add one on the Instances page.</div>
       ) : (
-        <div className="flex min-h-[520px] flex-1 overflow-hidden rounded-lg border bg-white">
+        <div className="flex min-h-[calc(100dvh-13rem)] flex-1 overflow-hidden rounded-lg border bg-white md:min-h-[520px]">
           {/* Chat list */}
           <section aria-label="Chats" className={cn("flex w-full flex-col border-r md:w-[340px] md:shrink-0", selected && "hidden md:flex")}>
             <div className="space-y-2.5 border-b border-slate-100 p-3">
@@ -584,7 +584,7 @@ function Conversation({
   return (
     <>
       <div className="flex h-[60px] shrink-0 items-center gap-3 border-b bg-white px-3">
-        <button type="button" onClick={onBack} className="rounded-md px-2 py-1 text-sm text-slate-600 hover:bg-slate-100 md:hidden" aria-label="Back to chats">←</button>
+        <button type="button" onClick={onBack} className="-ml-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-xl text-slate-600 hover:bg-slate-100 md:hidden" aria-label="Back to chats">←</button>
         {chat.isGroup ? (
           <button type="button" onClick={onOpenInfo} className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left" title="Group info">
             <Avatar name={title} keyId={chat.jid} group size="sm" />

@@ -41,6 +41,10 @@ function recipientLine(l: ChatLog): string {
   return fmtPhone(l.toPhone) ?? l.toJid;
 }
 
+function recipientName(l: ChatLog): string {
+  return l.toName ?? (l.isGroup ? "Group" : fmtPhone(l.toPhone) ?? l.toJid);
+}
+
 function sourceSub(l: ChatLog): string {
   return l.sourceDetail ?? "";
 }
@@ -165,7 +169,7 @@ function SentBadge({ failed }: { failed: boolean }) {
 }
 
 function ColumnPopover({
-  col, filters, setFilter, onSort, onClose, alignRight,
+  col, filters, setFilter, onSort, onClose, alignRight, inline = false,
 }: {
   col: Column;
   filters: ChatLogFilters;
@@ -173,13 +177,17 @@ function ColumnPopover({
   onSort: (dir: "asc" | "desc") => void;
   onClose: () => void;
   alignRight: boolean;
+  /** In the phone filter dialog: in the flow instead of floating under the header */
+  inline?: boolean;
 }) {
   const input = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   return (
     <div
       className={cn(
-        "absolute top-full z-30 mt-1 flex w-64 flex-col gap-2.5 rounded-lg border bg-popover p-3 text-left font-normal shadow-lg",
-        alignRight ? "right-1" : "left-1"
+        "flex flex-col gap-2.5 text-left font-normal",
+        inline
+          ? "w-full"
+          : cn("absolute top-full z-30 mt-1 w-64 rounded-lg border bg-popover p-3 shadow-lg", alignRight ? "right-1" : "left-1")
       )}
       onKeyDown={(e) => e.key === "Escape" && onClose()}
     >
@@ -209,7 +217,7 @@ function ColumnPopover({
         <input
           className={input}
           type="search"
-          autoFocus
+          autoFocus={!inline}
           placeholder={col.placeholder}
           aria-label={col.placeholder}
           value={filters[col.f1] ?? ""}
@@ -376,6 +384,9 @@ export function ChatLogs() {
   const [message, setMessage] = useState<ChatLog | null>(null);
   const [receipts, setReceipts] = useState<ChatLog | null>(null);
   const [exporting, setExporting] = useState(false);
+  // Phones: filters and sorting in a dialog instead of the column headers
+  const [mobileFilters, setMobileFilters] = useState(false);
+  const [mobileCol, setMobileCol] = useState(COLUMNS[0].key);
 
   const debounced = useDebounced(filters, 300);
   const query = { ...debounced, sort: sort.key, dir: sort.dir, page, pageSize: PAGE_SIZE, tz: TZ };
@@ -448,7 +459,7 @@ export function ChatLogs() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="flex items-center gap-2 text-3xl font-bold">
+          <h1 className="flex items-center gap-2 text-2xl font-bold md:text-3xl">
             <MessageSquareText className="h-7 w-7" /> Chat Logs
           </h1>
           <p className="text-muted-foreground">
@@ -504,7 +515,61 @@ export function ChatLogs() {
         </div>
       )}
 
-      <div className="min-h-[420px] overflow-x-auto rounded-lg border">
+      {/* Phones: search, filters and a list of cards instead of the table */}
+      <div className="flex gap-2 md:hidden">
+        <input
+          type="search"
+          aria-label="Search in messages"
+          placeholder="Search in messages"
+          value={filters.content ?? ""}
+          onChange={(e) => setFilter({ content: e.target.value })}
+          className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-[15px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        />
+        <Button variant="outline" className="h-11" onClick={() => setMobileFilters(true)}>
+          <Filter /> Filters
+        </Button>
+      </div>
+      <div className="space-y-2 md:hidden">
+        {items.map((l) => (
+          <div key={l.id} className="rounded-lg border bg-card">
+            <button type="button" onClick={() => setMessage(l)} className="block w-full p-3 text-left">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 font-medium">
+                    {recipientName(l)}
+                    {l.isGroup && (
+                      <span className="rounded-full border bg-muted px-1.5 text-[10px] font-semibold text-slate-600">GROUP</span>
+                    )}
+                  </div>
+                  {(l.toName || l.isGroup) && <div className="text-xs tabular-nums text-muted-foreground">{recipientLine(l)}</div>}
+                </div>
+                <SentBadge failed={l.status === "failed"} />
+              </div>
+              <p dir="auto" className="mt-1.5 line-clamp-2 text-sm text-slate-700">
+                {preview(l) || <span className="text-muted-foreground">(no text)</span>}
+              </p>
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                {fmtDate(l.sentAt)} {fmtTime(l.sentAt)} · {TYPE_LABEL[l.type] ?? l.type} · {SOURCE_LABEL[l.source] ?? l.source}
+                {sourceSub(l) ? ` · ${sourceSub(l)}` : ""}
+              </p>
+            </button>
+            {l.status !== "failed" && (
+              <div className="border-t border-slate-100 px-1.5 py-1">
+                <ReceiptCell log={l} onOpen={() => setReceipts(l)} />
+              </div>
+            )}
+          </div>
+        ))}
+        {isLoading && <div className="p-10 text-center text-muted-foreground">Loading…</div>}
+        {isError && <div className="p-10 text-center text-red-700">Could not load the chat logs.</div>}
+        {!isLoading && !isError && items.length === 0 && (
+          <div className="rounded-lg border p-10 text-center text-muted-foreground">
+            {chips.length || filters.sent || filters.receipt ? "No messages match these filters." : "No messages yet. Messages sent from now on will appear here."}
+          </div>
+        )}
+      </div>
+
+      <div className="hidden min-h-[420px] overflow-x-auto rounded-lg border md:block">
         <table className="w-full min-w-[1120px] text-sm">
           <thead className="bg-muted/50">
             <tr className="border-b">
@@ -550,7 +615,7 @@ export function ChatLogs() {
                 <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-slate-700">{fmtTime(l.sentAt)}</td>
                 <td className="px-3 py-2.5">
                   <div className="flex items-center gap-1.5 font-medium">
-                    {l.toName ?? (l.isGroup ? "Group" : fmtPhone(l.toPhone) ?? l.toJid)}
+                    {recipientName(l)}
                     {l.isGroup && (
                       <span className="rounded-full border bg-muted px-1.5 text-[10px] font-semibold text-slate-600">GROUP</span>
                     )}
@@ -602,6 +667,34 @@ export function ChatLogs() {
 
       {openCol && (
         <button type="button" aria-label="Close filter" className="fixed inset-0 z-20 cursor-default" onClick={() => setOpenCol(null)} />
+      )}
+      {mobileFilters && (
+        <Dialog open onOpenChange={(open) => { if (!open) setMobileFilters(false); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Filter and sort</DialogTitle>
+            </DialogHeader>
+            <label className="flex flex-col gap-1 text-sm font-medium">
+              Column
+              <select
+                className="h-11 rounded-md border border-input bg-background px-2 text-[15px]"
+                value={mobileCol}
+                onChange={(e) => setMobileCol(e.target.value)}
+              >
+                {COLUMNS.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+              </select>
+            </label>
+            <ColumnPopover
+              inline
+              col={COLUMNS.find((c) => c.key === mobileCol) ?? COLUMNS[0]}
+              filters={filters}
+              setFilter={setFilter}
+              onSort={(dir) => { setSort({ key: mobileCol, dir }); setPage(1); }}
+              onClose={() => setMobileFilters(false)}
+              alignRight={false}
+            />
+          </DialogContent>
+        </Dialog>
       )}
       {message && <MessageDialog row={message} onClose={() => setMessage(null)} />}
       {receipts && <ReceiptsDialog row={receipts} onClose={() => setReceipts(null)} />}

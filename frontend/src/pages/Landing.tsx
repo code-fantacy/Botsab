@@ -239,7 +239,7 @@ export function Landing() {
       <section id="features" className="bg-muted/30 py-20">
         <div className="mx-auto max-w-6xl px-4">
           <div className="text-center mb-14">
-            <h2 className="text-3xl font-bold mb-3">Everything you need</h2>
+            <h2 className="text-2xl font-bold md:text-3xl mb-3">Everything you need</h2>
             <p className="text-muted-foreground text-lg">Powerful automation tools built for production use</p>
           </div>
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -260,7 +260,7 @@ export function Landing() {
       <section id="pricing" className="py-20">
         <div className="mx-auto max-w-6xl px-4">
           <div className="text-center mb-10">
-            <h2 className="text-3xl font-bold mb-3">Simple, transparent pricing</h2>
+            <h2 className="text-2xl font-bold md:text-3xl mb-3">Simple, transparent pricing</h2>
             <p className="text-muted-foreground text-lg">
               Built for Indian businesses. All accounts activated after admin review.
             </p>

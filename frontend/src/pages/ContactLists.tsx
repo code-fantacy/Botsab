@@ -208,7 +208,7 @@ export function ContactLists() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold">Contact Lists</h1>
+        <h1 className="text-2xl font-bold md:text-3xl">Contact Lists</h1>
         <p className="text-muted-foreground">Manage lists of phone numbers for bulk messaging</p>
       </div>
 
