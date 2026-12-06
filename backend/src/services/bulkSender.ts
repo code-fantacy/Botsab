@@ -11,6 +11,7 @@ import { prepareVideoForWhatsApp, type VideoMeta } from "./videoMeta.js";
 import { buildMentions } from "./mentions.js";
 import { recordFailure, runWithChatLogContext, type ChatLogContext } from "./chatLog.js";
 import { describeContent } from "./chatLogFormat.js";
+import { applySuffix } from "./messageSuffix.js";
 
 export interface BulkOptions {
   minDelayMs: number;
@@ -119,21 +120,6 @@ function shuffle<T>(arr: T[]): T[] {
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
-}
-
-function invisibleSuffix(length: number): string {
-  const chars = ["​", "‌", "‍", "‎", "‏", "﻿"];
-  return Array.from({ length }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
-}
-
-function hexSuffix(length: number): string {
-  const hex = "0123456789abcdef";
-  return " [" + Array.from({ length }, () => hex[Math.floor(Math.random() * 16)]).join("") + "]";
-}
-
-function applySuffix(text: string, opts: BulkOptions): string {
-  if (!opts.appendSuffix) return text;
-  return opts.suffixType === "hex" ? text + hexSuffix(opts.suffixLength) : text + invisibleSuffix(opts.suffixLength);
 }
 
 // Pick a random variant from the payload, or fall back to the primary text
